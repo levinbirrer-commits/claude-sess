@@ -31,6 +31,9 @@ Jeder Schritt lässt sich wiederholen; was abgerufen und nachgeschlagen wurde, b
 verbesserte Regeln auf einen fertigen Kanton an (Schritte `refresh`, `fetch`, `guess`). Mehrere Kantone können gleichzeitig
 laufen, aber nie zwei Schritte für denselben Kanton.
 
+Wenn die Suche in allen Kantonen fertig ist, vergleicht `python3 elsewhere.py` (vor `render` und `export`, einmal) die Betriebe
+ohne Website mit allen Seiten, die irgendwo in der Schweiz besucht wurden: Telefonnummer, E-Mail oder Name mit Adresse.
+
 `python3 deliver.py` macht daraus die fertigen Dateien: ein Ordner pro Kanton mit Dateien zu 1000 Betrieben, die besten
 zuerst, dazu eine Bestenliste der ganzen Schweiz (jeder Kunde nur einmal). Ketten, deren Website mindestens vier Gemeinden
 bedient, fallen dabei weg; Filialen und Zweitbetriebe sind über `same_customer` verbunden.
@@ -44,6 +47,7 @@ bedient, fallen dabei weg; Filialen und Zweitbetriebe sind über `same_customer`
 | `analyze.py`, `hosts.py` | Zustand einer Website beurteilen; Domainhändler, Portale und soziale Netzwerke erkennen |
 | `design.py` | schätzt aus dem Quelltext, ob die Gestaltung veraltet wirkt; gelernt an von Auge beurteilten Seiten |
 | `names.py`, `usual.py`, `find_site.py` | naheliegende und in der Branche übliche Domainnamen bilden und nur annehmen, wenn die Seite den Betrieb nachweislich nennt |
+| `elsewhere.py` | Websites finden, die beim Besuch für einen anderen Betrieb aufgetaucht sind |
 | `namesakes.py` | Ketten am Namen erkennen; Filialen, deren Schwesterbetrieb in der Nähe oder deren Firma an mehreren Orten eine Website hat |
 | `export.py` | Note, Gründe und Warnhinweise je Betrieb |
 | `deliver.py` | Dateien zum Weitergeben |
