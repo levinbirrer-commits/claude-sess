@@ -21,6 +21,8 @@ from normalize import SOCIAL, host_of
 SIZE = 1000
 NOT_THEIR_OWN = ("none", "social_only", "directory_only", "placeholder", "operator_site", "unconfirmed")
 SHARED = ("sites.google.com", "bit.ly", "linktr.ee")
+GOODBYE = re.compile(r"geschlossen|schliessung|geschäftsaufgabe|betriebsaufgabe|auf wiedersehen|ruhestand|pensionierung|"
+                     r"\bferm(é|ée|eture)\b|cessation|\bchius[oa]\b|\bclosed\b", re.I)
 
 
 def tidy(x, key=None):
@@ -45,6 +47,8 @@ def load(f):
     for x in leads:
         if not x["city_population"] and x["address"]["city"] in ashore:  # ships and bathing places, mapped in the lake
             x["address"]["municipality"], x["city_population"] = ashore[x["address"]["city"]]
+        if GOODBYE.search(x["website"]["title"] or "") and not any("schliesst" in v for v in x["verify_first"]):
+            x["verify_first"].insert(0, f"Titel der Website: «{x['website']['title'][:80]}». Prüfen, ob der Betrieb noch offen ist")
         if x["contact"]["phone"] and not re.match(r"\+[34]", x["contact"]["phone"]):
             x["contact"].update(has_phone=False, phone=None, phone_source=None)
     return leads
