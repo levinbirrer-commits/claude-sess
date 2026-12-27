@@ -4,6 +4,7 @@ import json
 
 from analyze import DIRECTORY
 from build import DATA, WORKING, choose, listed
+from hosts import PORTAL
 from merge import FILLER, metres, words
 from names import GENERIC
 from normalize import SOCIAL, ascii_fold, host_of
@@ -52,7 +53,7 @@ def key(r):
 def common():
     """Names that unrelated businesses share (inns above all): five towns or more, or two different websites."""
     f, stages = DATA / "common_names.json", sorted(DATA.glob("stage_*.json"))
-    if f.exists() and f.stat().st_mtime > max(s.stat().st_mtime for s in stages):
+    if fresh(f):
         return set(json.loads(f.read_text()))
     towns, hosts = collections.defaultdict(set), collections.defaultdict(set)
     for s in stages:
@@ -63,6 +64,57 @@ def common():
     out = sorted(k for k in towns if len(towns[k]) > 4 or len(hosts[k]) > 1)
     f.write_text(json.dumps(out))
     return set(out)
+
+
+def fresh(f):
+    return f.exists() and f.stat().st_mtime > max(s.stat().st_mtime for s in DATA.glob("stage_*.json"))
+
+
+def core(r):
+    """What is left of the name without trade words, filler and town, in the order of the name."""
+    return [x for x in bare(r) if x not in GENERIC and x not in FILLER]
+
+
+def brands():
+    """Firms with one website for three towns or more: {"kind of business|name": [website, categories, positions]}.
+
+    Most businesses of this name must share that website, otherwise it is just a common name.
+    """
+    f = DATA / "brands.json"
+    if fresh(f):
+        return json.loads(f.read_text())
+    towns, trade, at = (collections.defaultdict(set) for _ in range(3))
+    entries = collections.defaultdict(collections.Counter)
+    for s in sorted(DATA.glob("stage_*.json")):
+        for r in json.loads(s.read_text()):
+            h = next((h for h in map(host_of, listed(r)) if not SOCIAL.search(h) and not DIRECTORY.search(h) and not PORTAL.search(h)), None)
+            if h and len(name := "".join(core(r))) > 3:
+                k = ("food" if r["group"] in FOOD else r["group"]) + "|" + name
+                towns[k, h].add(r["bfs"])
+                entries[k][h] += 1
+                trade[k, h].add(r["category"])
+                at[k, h].add((r["lat"], r["lon"]))
+    out = {}
+    for k, hosts in entries.items():
+        h, n = hosts.most_common(1)[0]
+        if len(towns[k, h]) > 2 and n >= 0.6 * sum(hosts.values()):
+            out[k] = [h, sorted(trade[k, h]), sorted(at[k, h])]
+    f.write_text(json.dumps(out, ensure_ascii=False))
+    return out
+
+
+def brand_of(r, known, near=25000):
+    """The firm with several shops that this business is named like: (website, sure).
+
+    Same name and trade, or a long name with something behind it. Sure only if the name is long or one of the shops is near.
+    """
+    w, kind = core(r), "food" if r["group"] in FOOD else r["group"]
+    for n in range(len(w), 0, -1):
+        name = "".join(w[:n])
+        host, trade, at = known.get(f"{kind}|{name}", (None, (), ()))
+        if host and (r["category"] in trade if n == len(w) else len(name) > 7):
+            return host, len(name) > 7 or any(metres((r["lat"], r["lon"]), p) < near for p in at)
+    return None, False
 
 
 def find(rows, v, far=20000, near=10000):
@@ -82,3 +134,9 @@ def find(rows, v, far=20000, near=10000):
                 a, b = set(bare(r)), set(bare(other))
                 alike = "".join(bare(r)) == "".join(bare(other)) or r["category"] == other["category"] and (a <= b or b <= a)
                 r["namesake"] = {"name": other["name"], "city": other["locality"], "url": u, "sure": alike and d < near}
+    known = brands()
+    for r in rows:
+        if not listed(r) and not (r.get("namesake") or {}).get("sure"):
+            h, sure = brand_of(r, known)
+            if h and (sure or not r.get("namesake")):
+                r["namesake"] = {"name": h, "city": None, "url": f"https://{h}/", "sure": sure}

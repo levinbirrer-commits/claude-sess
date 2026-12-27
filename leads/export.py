@@ -13,8 +13,9 @@ import fetch_sites
 import namesakes
 from build import DATA, WORKING, choose, listed, review, stage, verdicts
 from find_site import GENERIC, digits, words
+from hosts import FREEMAIL
 from merge import HOSPITALITY
-from normalize import FREEMAIL, ascii_fold, host_of
+from normalize import ascii_fold, host_of
 from resolver import mail_works
 
 TODAY = dt.date.today()
@@ -112,7 +113,7 @@ WEIGHT = {"library": 1, "museum": 3, "childcare": 5, "doctors": 5, "clinic": 4, 
 NEED = {
     "none": (70, "Keine eigene Website gefunden"),
     "hijacked": (72, "Auf der Website steht heute fremde Werbung (z. B. Online-Casino): Domain verloren oder Website gehackt"),
-    "suspended": (71, "Domain gesperrt: Statt der Website erscheint ein Warnhinweis"),
+    "suspended": (71, "Website abgeschaltet oder gesperrt: Es erscheint nur ein Hinweis"),
     "parked": (70, "Domain ist nur geparkt, es gibt keine Website"),
     "dead_domain": (67, "Eingetragene Website existiert nicht mehr (Domain erloschen)"),
     "error_page": (66, "Eingetragene Website zeigt nur eine Fehlermeldung"),
@@ -127,7 +128,7 @@ NEED = {
     "not_checkable": (15, "Website erlaubt keine automatische Prüfung, Zustand unbekannt"),
 }
 # placeholders, and landline numbers that cannot exist
-FAKE_PHONE = re.compile(r"(0 ?00 ?00 ?00|8 ?88 ?88 ?88|1 ?23 ?45 ?67)$|^\+41 (2[1-7]|3[1-4]|4[1-4]|5[1-6]|6[12]|[789]1) [01]")
+FAKE_PHONE = re.compile(r"(0 ?00 ?00 ?00|8 ?88 ?88 ?88|1 ?23 ?45 ?67)$|^\+41 (2[1-7]|3[1-4]|4[1-4]|5[1-6]|6[12]|[789]1) [01]|^\+41 73 ")
 BAD_MAIL = re.compile(r"(datenschutz|privacy|dsgvo|legal|no-?reply|webmaster|hosttech|localsearch|support@)", re.I)
 
 
@@ -137,10 +138,31 @@ NOT_A_CUSTOMER = re.compile(r"wasserversorgung|elektrizitätswerk|wasserwerk|wer
                             r"\b(suisse|svizzera) (sa|sagl|sàrl)\b|\bpty\b|\b(australia|brisbane)$", re.I)
 
 
+ABROAD = re.compile(r"\b(Rd|Hwy|Highway|NSW|QLD|Australia|New Zealand)\b|(?<!Unnamed )\bRoad\b|\w Street\b|[a-z] Ave\b|, France\b")
+
+
 def misplaced(r):
     """Shops from overseas that the source has put on the Swiss map by mistake."""
     p, sites = r["phone"] or "", [host_of(u) for u in listed(r)]
+    if not r["osm"] and (ABROAD.search(r["street"] or "") or sites and all(h.endswith((".au", ".nz", ".uk")) for h in sites)):
+        return True
     return not r["osm"] and p.startswith("+") and not re.match(r"\+(4|3|90)", p) and not any(h.endswith((".ch", ".swiss")) for h in sites)
+
+
+def street(s, canton):
+    """Usual spelling where the source has capitals: Rue Henri-DUNANT (the register of Geneva), BAHNHOFSTRASSE 5."""
+    s = re.sub(r"\s+", " ", (s or "").replace("\\n", " ")).strip()
+    shout = not re.search(r"[a-zà-ÿ]", s)
+    least = 3 if shout or canton == "GE" else 4  # KMU-Park, KSA stay as they are
+
+    def calm(m):
+        w = m[0]
+        if w in ("BIS", "TER"):
+            return w.lower()
+        if shout and m.start() and w in ("DE", "DU", "DES", "LA", "LE", "LES", "ET", "DI", "DA", "AM", "IM"):
+            return w.lower()
+        return w if len(w) < least or re.fullmatch(r"[IVXLC]+|CERN|EPFL|UNIL|GVA|CFF", w) else w.capitalize()
+    return re.sub(r"(?<![A-Za-zÀ-ÿ])[A-ZÀ-ÖØ-Þ]{2,}(?![A-Za-zÀ-ÿ])", calm, s) or None
 
 
 def site_mail(a, host):
@@ -218,7 +240,7 @@ def lead(r, v, rev, design_by_host, region, dead_mail, estimates, mails):
             status, u, a = "unconfirmed", r["possible"], {}
         elif r.get("exact"):
             (u, exact), status, a = r["exact"], "unconfirmed", {}
-        elif r.get("operator_site") and status == "none":
+        elif r.get("operator_site") and status == "none" and host_of(r["operator_site"]) not in FREEMAIL:
             status, u, a = "operator_site", r["operator_site"], {}
         elif kin.get("sure") and status == "none":
             status, u, a = "operator_site", kin["url"], {}
@@ -264,9 +286,11 @@ def lead(r, v, rev, design_by_host, region, dead_mail, estimates, mails):
             need, reasons = 50, [f"Keine eigene Website gefunden; dieselbe Telefonnummer steht auf der Website von {other}"]
             verify.append(f"Telefonnummer gehört auch zu {other}: gleicher Inhaber, Nachfolger oder dessen Website?")
         elif status == "operator_site" and u == kin.get("url"):
-            reasons = [f"Keine eigene Website gefunden: vermutlich Filiale von «{kin['name']}», {kin['city']} ({host_of(u)})"]
+            reasons = [f"Keine eigene Website gefunden: vermutlich Filiale von «{kin['name']}», {kin['city']} ({host_of(u)})" if kin["city"]
+                       else f"Vermutlich Filiale einer Firma mit mehreren Standorten ({host_of(u)})"]
         elif kin and status == "none":
-            verify.append(f"Gleicher Name wie «{kin['name']}», {kin['city']} ({host_of(kin['url'])}): gehört er dazu?")
+            verify.append(f"Gleicher Name wie «{kin['name']}», {kin['city']} ({host_of(kin['url'])}): gehört er dazu?" if kin["city"]
+                          else f"Gleicher Name wie eine Firma mit mehreren Standorten ({host_of(kin['url'])}): gehört er dazu?")
         if a.get("official"):
             need, reasons = 60, ["Nur eine Seite auf der Website der Gemeinde, keine eigene Website"]
         if status == "not_checkable" and a.get("why"):
@@ -358,7 +382,7 @@ def lead(r, v, rev, design_by_host, region, dead_mail, estimates, mails):
     return {
         "id": None, "name": r["name"], "category": r["category"], "category_de": LABEL.get(r["category"]) or LABEL_GROUP[r["group"]],
         "category_group": r["group"],
-        "address": {"street": r["street"], "postcode": r["postcode"], "city": r["locality"], "municipality": r["municipality"],
+        "address": {"street": street(r["street"], r["canton"]), "postcode": r["postcode"], "city": r["locality"], "municipality": r["municipality"],
                     "canton": r["canton"], "lat": r["lat"], "lon": r["lon"],
                     "street_source": "nearest_official_address" if r.get("street_guessed") else "listed"},
         "city_population": r["population"], "language": r.get("lang", "de"),
@@ -397,7 +421,7 @@ GUIDE = {
     "website.status": {
         "none": "keine Website gefunden", "ok": "funktioniert, zeitgemäss", "dated": "in die Jahre gekommen",
         "outdated": "klar veraltet", "dead_domain": "eingetragene Adresse existiert nicht mehr",
-        "hijacked": "Fremde Inhalte (Domain verloren oder gehackt)", "suspended": "Domain gesperrt", "parked": "Domain nur geparkt",
+        "hijacked": "Fremde Inhalte (Domain verloren oder gehackt)", "suspended": "Website abgeschaltet oder gesperrt", "parked": "Domain nur geparkt",
         "error_page": "nur Fehlermeldung", "empty": "leere Seite", "under_construction": "Baustellen-Seite",
         "placeholder": "automatische Kurzseite eines Verzeichnisses", "social_only": "nur Social Media",
         "directory_only": "nur Eintrag auf fremdem Portal", "unreachable": "nicht erreichbar, evtl. vorübergehend",
@@ -526,7 +550,9 @@ def document(leads, title, **more):
             "limitations": [
                 "Google-Daten fehlen: reviews ist fast überall null und google_maps.listed überall null. Google verbietet "
                 "das automatische Auslesen von Google Maps; es braucht dafür die offizielle Places-API mit eigenem Schlüssel.",
-                "«Keine Website gefunden» heisst: weder in den Quellen eingetragen noch über naheliegende Domainnamen gefunden.",
+                "«Keine Website gefunden» heisst: weder in den Quellen eingetragen noch über naheliegende Domainnamen gefunden. "
+                "In Stichproben mit einer Web-Suche hatte etwa jeder zehnte dieser Betriebe doch eine: vor dem Kontakt kurz nach "
+                "dem Namen suchen.",
                 "Betriebe können inzwischen geschlossen oder umgezogen sein, siehe verify_first und confidence."],
             "sources": [
                 {"name": "OpenStreetMap", "licence": "ODbL 1.0", "attribution": "© OpenStreetMap-Mitwirkende"},

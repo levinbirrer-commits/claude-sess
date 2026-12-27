@@ -7,9 +7,9 @@ import re
 import usual
 from analyze import analyze
 from fetch_sites import load
-from hosts import by_host
+from hosts import FREEMAIL, by_host
 from names import GENERIC, LEGAL, TITLE, domains
-from normalize import FREEMAIL, ascii_fold, host_of
+from normalize import ascii_fold, host_of
 
 DROP = LEGAL | TITLE | set("und and et e the der die das la le les il lo gli i l d s z du de des della del di da by in dell all nell dall sull un une una uno".split())
 

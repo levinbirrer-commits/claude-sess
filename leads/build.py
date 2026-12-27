@@ -32,9 +32,9 @@ from addresses import Addresses
 from analyze import DIRECTORY, analyze
 from fetch_sites import DATA
 from geo import Lookup
-from hosts import by_host
+from hosts import FREEMAIL, by_host
 from names import GENERIC, TRADE
-from normalize import FREEMAIL, ascii_fold, host_of, records, town_page
+from normalize import ascii_fold, host_of, records, town_page
 
 WORKING = ("ok", "dated", "outdated")
 UNKNOWN = ("not_checkable", "unreachable")
