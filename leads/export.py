@@ -135,7 +135,8 @@ BAD_MAIL = re.compile(r"(datenschutz|privacy|dsgvo|legal|no-?reply|webmaster|hos
 # public works, associations and Swiss branches of international companies: no customers for a small website
 NOT_A_CUSTOMER = re.compile(r"wasserversorgung|elektrizitätswerk|wasserwerk|werkhof|kantonsschule|verband\b|kraftwerke?\b.*\bag\b|"
                             r"semiconductor|logistics|\((schweiz|suisse|svizzera|switzerland)\)|\b(schweiz|swiss|switzerland) (ag|gmbh|sa)\b|"
-                            r"\b(suisse|svizzera) (sa|sagl|sàrl)\b|\bpty\b|\b(australia|brisbane)$", re.I)
+                            r"\b(suisse|svizzera) (sa|sagl|sàrl)\b|\bpty\b|\b(australia|brisbane)$|\betavis\b|"
+                            r"^mensa\b|\bmensa$|personal(restaurant|kantine|cafeteria)|\buape\b|\btagesschule\b|^hort (?!.*(gmbh|ag)$)|^hort$", re.I)
 
 
 ABROAD = re.compile(r"\b(Rd|Hwy|Highway|NSW|QLD|Australia|New Zealand)\b|(?<!Unnamed )\bRoad\b|\w Street\b|[a-z] Ave\b|, France\b")
@@ -288,6 +289,11 @@ def lead(r, v, rev, design_by_host, region, dead_mail, estimates, mails):
         elif status == "operator_site" and u == kin.get("url"):
             reasons = [f"Keine eigene Website gefunden: vermutlich Filiale von «{kin['name']}», {kin['city']} ({host_of(u)})" if kin["city"]
                        else f"Vermutlich Filiale einer Firma mit mehreren Standorten ({host_of(u)})"]
+        elif r.get("broken") and status == "none":
+            verify.append(f"Die Domain {host_of(r['broken'][0])} passt zum Namen, zeigt aber nur " +
+                          {"error_page": "eine Fehlermeldung: gehört sie diesem Betrieb?",
+                           "suspended": "einen Sperrhinweis: gehört sie diesem Betrieb?",
+                           "under_construction": "eine Baustellen-Seite: ist dort seine Website in Arbeit?"}[r["broken"][1]])
         elif kin and status == "none":
             verify.append(f"Gleicher Name wie «{kin['name']}», {kin['city']} ({host_of(kin['url'])}): gehört er dazu?" if kin["city"]
                           else f"Gleicher Name wie eine Firma mit mehreren Standorten ({host_of(kin['url'])}): gehört er dazu?")

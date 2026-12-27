@@ -6,6 +6,7 @@ and a site that refuses automated visitors is recorded as "blocked", never worke
 import concurrent.futures as cf
 import gzip
 import hashlib
+import html
 import json
 import pathlib
 import re
@@ -27,7 +28,9 @@ HEADERS = {"User-Agent": UA, "Accept": "text/html,application/xhtml+xml,*/*;q=0.
            "Accept-Language": "de-CH,de;q=0.9,fr;q=0.7,it;q=0.6,en;q=0.5"}
 MAX_BYTES = 3_000_000
 CONTACT = re.compile(r"(kontakt|contact|contatt|impressum|mentions)", re.I)
-REFRESH = re.compile(rb"""<meta[^>]+http-equiv=["']?refresh["']?[^>]*content=["']?\s*\d+\s*;\s*url=([^"'>]+)""", re.I)
+REFRESH = re.compile(rb"""<meta[^>]+http-equiv=["']?refresh["']?[^>]*content\s*=\s*["']?\s*\d+\s*;\s*url=([^"'>]+)""", re.I)
+JUMP = re.compile(rb"""location(?:(?:\.href)?\s*=|\.(?:replace|assign)\s*\()\s*["']([^"'\s]{2,300})["']""", re.I)
+NO_TEXT = re.compile(rb"(?s)<(script|style)\b.*?</\1>|<!--.*?-->|<[^>]+>", re.I)
 _local = threading.local()
 
 
@@ -106,6 +109,15 @@ def contact_link(body, base):
     return None
 
 
+def sends_on(body):
+    """Where a page sends its visitors by itself: by a meta tag, or by a script if there is nothing else on it."""
+    m = REFRESH.search(body[:20000])
+    if not m and len(body) < 12000 and len(NO_TEXT.sub(b" ", body).split()) < 20:
+        m = JUMP.search(body)
+    to = html.unescape(m.group(1).decode("latin-1")).strip("'\" ") if m else None
+    return None if to and to.startswith("/lander") else to  # /lander: domain for sale
+
+
 def visit(url):
     res = {"url": url, "checked": time.strftime("%Y-%m-%d")}
     url = re.sub(r"//(?:www\.)?([\w-]+)\.jimdo\.com", r"//\1.jimdofree.com", url)  # free pages have moved there
@@ -141,13 +153,13 @@ def visit(url):
         m2, b2 = get(root)
         if m2["ok"]:
             meta, body = m2, b2
-    for _ in range(2):  # follow simple HTML redirects, as a browser would
-        m = REFRESH.search(body[:20000])
-        if not m:
-            break
-        target = urljoin(meta["final"], m.group(1).decode("latin-1").strip("'\" "))
+    for _ in range(2):  # follow such redirects as a browser would
+        to = sends_on(body)
+        target = urljoin(meta["final"], to) if to else ""
         if target.split("#")[0] == meta["final"].split("#")[0] or not target.startswith("http"):
             break
+        if urlsplit(target).hostname != urlsplit(meta["final"]).hostname and not allowed(target):
+            return {**res, "outcome": "robots"}, b"", b""
         m2, b2 = get(target)
         if not m2["ok"] or m2["status"] != 200:
             break

@@ -80,7 +80,24 @@ SHORT = [(status, re.compile(p, re.I)) for status, p in (
                   r"(site|website) (expired|suspended|disabled|offline|temporary closed)|account (has been )?suspended|"
                   r"nicht mehr online"))]
 CLOSED = re.compile(r"\bden betrieb .{0,40}eingestellt|\bbetrieb (wurde|ist) eingestellt", re.I)
+MAIL_ONLY = re.compile(r"[?&;]tr_uuid=|^https?://[^/]+/(webmail|roundcube)/?([?#]|$)", re.I)  # a domain trader's page, or nothing but a mailbox
 GONE = ("dead_domain", "unreachable", "error_page", "parked", "suspended", "empty", "not_checkable")
+
+
+# "Baustelle", "Wartungsarbeiten" or "coming soon" can simply be what a builder or a garage does, or next week's menu
+WORD = r"(coming soon|im aufbau|in bearbeitung|baustelle\b|wartungsarbeiten|under construction|maintenance|in arbeit)"
+SITE = r"(web ?site|webseite|homepage|\bseite\b|\bsite\b|internetseite|auftritt|pr[äa]senz|\bsito\b)"
+NOTICE = re.compile(rf"{SITE}.{{0,70}}{WORD}|{WORD}.{{0,30}}{SITE}|^\W*{WORD}|(wegen|aufgrund|f[üu]hren .{{0,20}}) ?wartungsarbeiten|"
+                    r"hier entsteht (eine|die|unsere|demn[äa]chst|in k[üu]rze)|get notified when|arbeiten .{0,60}(auftritt|website|webseite|homepage)|"
+                    r"wartungsmodus|maintenance mode|under maintenance|\bsite (web |internet )?(est )?(actuellement |encore )?en |"
+                    r"bient[ôo]t|prochainement|nouveau site|\bsito .{0,40}(costruzione|manutenzione|allestimento|aggiornamento|lavorazione)|"
+                    r"presto|prossimamente|web(seite|site) (wird|ist) |neue (website|webseite|homepage) ", re.I)
+
+
+def ordinary_words(a):
+    """A page of some length that was only taken for a building site because of such a word."""
+    return bool(a) and a["status"] == "under_construction" and (a.get("http_status") or 0) < 400 and len(a["text"].split()) > 34 \
+        and not NOTICE.search(a["text"][:1500]) and not NOTICE.search(a.get("title") or "")
 
 
 def says_nothing(a):
@@ -101,6 +118,8 @@ def by_host(url, a):
     if not a:
         return a
     start, end = host_of(url), host_of(a.get("final_url") or url)
+    if a["status"] in ("ok", "dated", "outdated", "empty") and MAIL_ONLY.search(a.get("final_url") or ""):
+        return {**a, "status": "parked", "emails": [], "phones": [], "issues": []}
     if end != start and SELLER.search(end):
         return {**a, "status": "parked", "emails": [], "phones": [], "issues": []}
     if end != start and SOCIAL.search(end) and a["status"] != "dead_domain":

@@ -44,7 +44,7 @@ bedient, fallen dabei weg; Filialen und Zweitbetriebe sind über `same_customer`
 | `analyze.py`, `hosts.py` | Zustand einer Website beurteilen; Domainhändler, Portale und soziale Netzwerke erkennen |
 | `design.py` | schätzt aus dem Quelltext, ob die Gestaltung veraltet wirkt; gelernt an von Auge beurteilten Seiten |
 | `names.py`, `usual.py`, `find_site.py` | naheliegende und in der Branche übliche Domainnamen bilden und nur annehmen, wenn die Seite den Betrieb nachweislich nennt |
-| `namesakes.py` | Ketten am Namen erkennen; Filialen, deren Schwesterbetrieb in der Nähe eine Website hat |
+| `namesakes.py` | Ketten am Namen erkennen; Filialen, deren Schwesterbetrieb in der Nähe oder deren Firma an mehreren Orten eine Website hat |
 | `export.py` | Note, Gründe und Warnhinweise je Betrieb |
 | `deliver.py` | Dateien zum Weitergeben |
 

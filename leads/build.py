@@ -29,10 +29,11 @@ import merge
 import register
 import resolver
 from addresses import Addresses
+import analyze as pages
 from analyze import DIRECTORY, analyze
 from fetch_sites import DATA
 from geo import Lookup
-from hosts import FREEMAIL, by_host
+from hosts import FREEMAIL, by_host, ordinary_words
 from names import GENERIC, TRADE
 from normalize import ascii_fold, host_of, records, town_page
 
@@ -149,9 +150,15 @@ CODE = pathlib.Path(__file__).parent
 VERSION = hashlib.sha1(b"".join((CODE / f).read_bytes() for f in ("analyze.py", "normalize.py", "design.py"))).hexdigest()
 
 
+NEVER = re.compile(r"(?!)")
+
+
 def verdict(url):
     d = fetch_sites.load(url)
     a = analyze(d) if d else None
+    if ordinary_words(a):  # judge it like any other page
+        usual, pages.BUILDING = pages.BUILDING, NEVER
+        a, pages.BUILDING = analyze(d), usual
     if a and a["status"] in WORKING and town_page(a["final_url"] or url, a["text"]):
         a["status"], a["official"] = "directory_only", True
     if a and a["status"] in WORKING:
@@ -169,7 +176,7 @@ def verdicts(urls, canton, workers=2):
     old = old if version == VERSION else {}
     stamp = lambda u: (fetch_sites.STORE / f"{fetch_sites.key(u)}.json.gz")
     now = {u: stamp(u).stat().st_mtime if stamp(u).exists() else None for u in urls}
-    todo = [u for u in urls if u not in old or old[u][0] != now[u]]
+    todo = [u for u in urls if u not in old or old[u][0] != now[u] or ordinary_words(old[u][1])]
     if todo:
         with cf.ProcessPoolExecutor(workers) as ex:
             for u, a in ex.map(verdict, todo, chunksize=8):
@@ -270,7 +277,10 @@ def do_guess(canton, budget):
         mail = (r["email"] or "").split("@")[-1]
         if not r["operator_name"] and mail not in FREEMAIL and seen.get(mail) in WORKING and not r["guessed"]:
             r["operator_site"] = f"https://{mail}/"
-        for k in ("possible", "exact"):
+        # a fitting domain that shows nothing but an error or a building site
+        r["broken"] = next(([f"https://{c}/", seen[c]] for c in cand[i] if seen.get(c) in ("error_page", "suspended", "under_construction")
+                            and plausible(c, r)), None)
+        for k in ("possible", "exact", "broken"):
             hits[k] += bool(r[k] and not r["guessed"])
         hits["operator"] += bool(r["operator_site"])
     stage(canton).write_text(json.dumps(rows, ensure_ascii=False))

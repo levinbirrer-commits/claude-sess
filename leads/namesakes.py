@@ -32,6 +32,7 @@ CHAINS = {
     "food": """big burger|happy bowl|black tap|stars stripes|golden india|manu gelato|inglewood|yushu|oakberry|royal donuts|giga tacos|
         go4tacos|supreme tacos|pret a manger|us mex|anstatthotel|b smart motel|b smart hotel|burek king|pizzaway"""}
 CHAINS = {kind: {" ".join(x.split()) for x in names.split("|")} for kind, names in CHAINS.items()}
+TRADE_CHAINS = {("dry_cleaning", "baechler"), ("shoes", "bingo"), ("hairdresser", "kevin")}  # first word of a chain, only in this trade
 
 
 def bare(r):
@@ -41,7 +42,10 @@ def bare(r):
 
 
 def is_chain(r):
-    return " ".join(bare(r)) in CHAINS["food" if r["group"] in ("gastronomy", "accommodation") else "shop"]
+    name = bare(r)
+    if (r["category"], name[0] if name else "") in TRADE_CHAINS and name[1:2] != ["s"]:
+        return name[0] != "kevin" or name[1:2] == ["kayne"]
+    return " ".join(name) in CHAINS["food" if r["group"] in ("gastronomy", "accommodation") else "shop"]
 
 
 def key(r):
