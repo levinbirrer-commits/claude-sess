@@ -34,7 +34,7 @@ from analyze import DIRECTORY, analyze
 from fetch_sites import DATA
 from geo import Lookup
 from hosts import FREEMAIL, by_host, ordinary_words
-from names import GENERIC, TRADE
+from names import GENERIC, TRADE, umlauts
 from normalize import ascii_fold, host_of, records, town_page
 
 WORKING = ("ok", "dated", "outdated")
@@ -129,6 +129,8 @@ def known_by_phone(rows, chains):
 def do_refresh(canton):
     """Apply improved matching rules to a finished canton without losing the websites already found for it."""
     rows, stats, chains = json.loads(stage(canton).read_text()), collections.Counter(), merge.multi_location_hosts()
+    for r in rows:
+        r["name"] = umlauts(r["name"]) if r.get("lang") == "de" else r["name"]
     common = merge.Common(rows, Lookup().m)
     have = lambda r: [r[k] for k in ("phone", "email", "website")]
     bare = [r for r in rows if r["osm"] and not r["overture"]]

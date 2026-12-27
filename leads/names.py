@@ -8,6 +8,23 @@ TITLE = set("dr med dent vet prof dipl fmh frau herr mag phil lic eidg dottor do
 ARTICLE = set("und and et e the der die das dem den le la les l il lo i gli los el de du des d di del della dei degli dello "
               "dell da dal al alla alle ai agli allo all au aux a en in im am zum zur zu bei beim an auf vom von by chez".split())
 
+# one source drops the dots: "Restaurant Baren", "Backerei". Only words that mean nothing else without them.
+DOTS = {w.translate(str.maketrans("äöü", "aou")): w for w in (
+    "bäckerei sanitär bären stübli haarstübli jägerstübli möbel rössli löwen homöopathie spezialitäten getränke bodenbeläge söhne büro "
+    "zahnärzte tierärzte wäscherei lädeli hoflädeli kinderkleiderbörse schlössli schlüssel kieferorthopädie körper hütte sennhütte höfli "
+    "alpenrösli gärtnerei gemüse mühle mühlebach gästehaus chäsi käse käserei früchte kindertagesstätte prävention jägerhof hüsli "
+    "schönheit ästhetik osteuropäische geschäft kräuter häuser schützen brücke grütli kägi bühler lüthi wüthrich hürlimann stöckli "
+    "bütikofer flückiger schläpfer brändli rüegg rüegger fässler schärer käppeli").split()}
+
+
+def umlauts(name):
+    """Give a German name back its dots, keeping capitals as they are."""
+    def dotted(m):
+        w = DOTS.get(m[0].lower())
+        return m[0] if not w else w.upper() if m[0].isupper() else w.capitalize() if m[0][0].isupper() else w
+    return re.sub(r"[A-Za-zÀ-ÿ]+", dotted, name)
+
+
 # trade words per language, most usual first; also what may stand in front of a name in the domain
 TRADE = {
     "de": {

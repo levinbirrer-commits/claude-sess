@@ -5,8 +5,10 @@ plus the best leads of the whole country in one file. Branches of one firm are l
   python3 deliver.py [size of the top list]
 """
 import collections
+import html
 import json
 import pathlib
+import re
 import sys
 import zipfile
 
@@ -19,6 +21,29 @@ from normalize import SOCIAL, host_of
 SIZE = 1000
 NOT_THEIR_OWN = ("none", "social_only", "directory_only", "placeholder", "operator_site", "unconfirmed")
 SHARED = ("sites.google.com", "bit.ly", "linktr.ee")
+
+
+def tidy(x, key=None):
+    """No line breaks, double spaces, HTML codes or broken street names from the sources; Swiss streets are written with ss."""
+    if isinstance(x, dict):
+        return {k: tidy(v, k) for k, v in x.items()}
+    if isinstance(x, list):
+        return [tidy(v, key) for v in x]
+    if isinstance(x, str):
+        x = " ".join(html.unescape(x).split())
+        if key == "street":
+            x = x.replace("ß", "ss") if "\ufffd" not in x else ""
+        return x or None
+    return x
+
+
+def load(f):
+    """The graded businesses of a canton, without overseas phone numbers that a source has mixed up."""
+    leads = [tidy(x) for x in json.loads(f.read_text())["businesses"]]
+    for x in leads:
+        if x["contact"]["phone"] and not re.match(r"\+[34]", x["contact"]["phone"]):
+            x["contact"].update(has_phone=False, phone=None, phone_source=None)
+    return leads
 
 
 def own_host(x):
@@ -71,7 +96,7 @@ def chains(leads, towns=4):
 def main(top):
     out, table = DATA / "deliver", {}
     out.mkdir(exist_ok=True)
-    every = {c: json.loads(f.read_text())["businesses"] for c in sorted(CANTON) if (f := DATA / "out" / f"{c}.json").exists()}
+    every = {c: load(f) for c in sorted(CANTON) if (f := DATA / "out" / f"{c}.json").exists()}
     print("fehlt:", sorted(set(CANTON) - set(every)) or "nichts")
     chain = chains([x for leads in every.values() for x in leads])
     every = {c: [x for x in leads if own_host(x) not in chain] for c, leads in every.items()}
