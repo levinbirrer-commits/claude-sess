@@ -8,11 +8,14 @@ import datetime as dt
 import json
 import re
 
+import design as design_model
 import fetch_sites
+import namesakes
 from build import DATA, WORKING, choose, listed, review, stage, verdicts
-from find_site import GENERIC, digits, mail_works, words
+from find_site import GENERIC, digits, words
 from merge import HOSPITALITY
 from normalize import FREEMAIL, ascii_fold, host_of
+from resolver import mail_works
 
 TODAY = dt.date.today()
 
@@ -56,7 +59,49 @@ LABEL = {
     "beekeeper": "Imkerei", "bathroom_furnishing": "Bad / Sanitär", "houseware": "Haushaltwaren", "agrarian": "Landi / Agrar",
     "boat_rental": "Bootsvermietung", "stonemason": "Steinmetz", "metal_works": "Metallbau", "joiner": "Schreinerei",
     "party": "Partybedarf", "electronics_repair": "Handy- / Elektronikreparatur", "trade": "Fachhandel", "upholsterer": "Polsterei", "psychotherapist": "Psychotherapie", "boutique": "Boutique",
+    "occupational_therapist": "Ergotherapie", "health_food": "Reformhaus / Bioladen", "lighting": "Leuchten",
+    "nutrition_counselling": "Ernährungsberatung", "builder": "Baugeschäft", "sawmill": "Sägerei",
+    "bicycle_rental": "Velovermietung", "seafood": "Fischhandel", "agricultural_engines": "Landmaschinen",
+    "fireplace": "Cheminée / Ofenbau", "stove_fitter": "Ofenbau", "escape_game": "Escape Room", "baby_goods": "Babyartikel",
+    "studio": "Studio", "flooring": "Bodenbeläge", "amusement_arcade": "Spielsalon", "spices": "Gewürze",
+    "biergarten": "Gartenwirtschaft", "organ_builder": "Orgelbau", "blacksmith": "Schmiede", "plasterer": "Gipser",
+    "weapons": "Waffen", "tinsmith": "Spengler", "appliance": "Haushaltgeräte", "pottery": "Töpferei",
+    "car_painter": "Autospritzwerk", "music": "Musikladen", "window_construction": "Fensterbau", "indoor_play": "Indoorspielplatz",
+    "honey": "Honig", "rental": "Vermietung", "ski": "Ski", "glass": "Glas", "transport": "Transport", "printer": "Druckerei",
+    "print_shop": "Druckerei", "printing": "Druckerei", "carpet": "Teppiche", "country_store": "Landwirtschaftsladen",
+    "toolmaker": "Werkzeugbau", "truck": "Lastwagen", "vegetables": "Gemüse", "greengrocer": "Früchte / Gemüse",
+    "parquet_layer": "Bodenleger", "tiles": "Platten", "interior_work": "Innenausbau", "water_sports": "Wassersport",
+    "cabinet_maker": "Schreinerei", "terrarium": "Terraristik", "midwife": "Hebamme", "boat": "Boote", "key_cutter": "Schlüsseldienst",
+    "glaziery": "Glaserei", "optometrist": "Optiker", "cannabis": "CBD / Hanf", "esoteric": "Esoterik", "animal_boarding": "Tierpension",
+    "coffee_roasting": "Kaffeerösterei", "printmaker": "Druckerei", "hunting": "Jagd", "wool": "Wolle", "clockmaker": "Uhrmacher",
+    "kitchen_manufacturer": "Küchenbau", "travel_agent": "Reisebüro", "perfumery": "Parfümerie", "religion": "Religiöse Artikel",
+    "games": "Spiele", "doors": "Türen", "restoration": "Restaurierung", "scuba_diving": "Tauchen", "saddler": "Sattlerei",
+    "radiotechnics": "Elektronik", "minerals": "Mineralien", "newsagent": "Kiosk", "sauna": "Sauna", "audiologist": "Hörgeräte",
+    "speech_therapist": "Logopädie", "trampoline_park": "Trampolinpark", "massage_therapist": "Massage", "chocolatier": "Chocolaterie",
+    "confectionery;pastry": "Confiserie", "frozen_food": "Tiefkühlprodukte", "pasta": "Pasta", "photo_studio": "Fotostudio",
+    "video_games": "Videospiele", "model": "Modellbau", "collector": "Sammlerladen", "frame": "Einrahmungen", "tableware": "Geschirr",
+    "wholesale": "Grosshandel", "swimming_pool": "Poolbau", "hot_tub": "Whirlpools", "security": "Sicherheit", "scooter": "Roller",
+    "trailer": "Anhänger", "caravan": "Wohnmobile", "fishing": "Fischereiartikel", "surf": "Surfen", "golf": "Golf", "garden_furniture": "Gartenmöbel",
+    "cosmetics;perfumery": "Kosmetik", "medical_laboratory": "Labor", "electrical_supplies": "Elektromaterial", "yes": "Laden / Gewerbe",
+    "basket_maker": "Korbmacherei", "bookbinder": "Buchbinderei", "sculptor": "Bildhauerei", "goldsmith": "Goldschmied",
+    "signmaker": "Beschriftungen", "sun_protection": "Storen", "insulation": "Isolation", "scaffolder": "Gerüstbau",
+    "chimney_sweeper": "Kaminfeger", "pest_control": "Schädlingsbekämpfung", "oil_mill": "Ölmühle", "grinding_mill": "Mühle",
+    "cider": "Mosterei", "distiller": "Brennerei", "boatbuilder": "Bootsbau", "ice-cream": "Glacé", "hairdresser_supply": "Coiffeurbedarf",
+    "estate_agent": "Immobilien", "fashion_accessories": "Modeaccessoires", "luthier": "Geigenbau", "repair": "Reparaturen",
+    "shoe_repair": "Schuhmacher", "storage_rental": "Lagerräume", "window_blind": "Storen", "gold_buyer": "Goldankauf", "atelier": "Atelier",
+    "dental_technician": "Zahntechnik", "printer_ink": "Druckerzubehör", "food": "Lebensmittel", "groundskeeping": "Hauswartung / Garten",
+    "anime": "Comics / Manga", "wigs": "Perücken", "pawnbroker": "Pfandleihe", "psychic": "Lebensberatung", "orthopedics": "Orthopädie",
+    "camera": "Foto", "candles": "Kerzen", "photographic_laboratory": "Fotolabor", "household_linen": "Bett- / Tischwäsche",
+    "piano_tuner": "Klavierstimmer", "building_materials": "Baumaterial", "video": "Video", "vacuum_cleaner": "Haushaltgeräte",
+    "tractor": "Landmaschinen", "furnace": "Ofenbau", "pyrotechnics": "Feuerwerk", "free_flying": "Gleitschirm", "transportation": "Transport",
+    "carpet_layer": "Bodenleger", "beer": "Bier", "engraver": "Gravuren", "water": "Getränke", "money_lender": "Pfandleihe",
 }
+LABEL_GROUP = {"gastronomy": "Gastronomie", "beauty_wellness": "Schönheit / Wellness", "accommodation": "Unterkunft",
+               "food_shop": "Lebensmittelladen", "retail": "Fachgeschäft", "trades": "Handwerk", "vehicles": "Fahrzeuge",
+               "sport_leisure": "Sport / Freizeit", "services": "Dienstleistung", "health": "Gesundheit", "culture_education": "Kultur / Bildung"}
+CANTON = dict(zip("ZH BE LU UR SZ OW NW GL ZG FR SO BS BL SH AR AI SG GR AG TG TI VD VS NE GE JU".split(), (
+    "Zürich|Bern|Luzern|Uri|Schwyz|Obwalden|Nidwalden|Glarus|Zug|Freiburg|Solothurn|Basel-Stadt|Basel-Landschaft|Schaffhausen|"
+    "Appenzell Ausserrhoden|Appenzell Innerrhoden|St. Gallen|Graubünden|Aargau|Thurgau|Tessin|Waadt|Wallis|Neuenburg|Genf|Jura").split("|")))
 
 # how much a new website usually matters for winning walk-in customers (0-10)
 WEIGHT_GROUP = {"gastronomy": 10, "beauty_wellness": 10, "accommodation": 9, "food_shop": 8, "retail": 8, "trades": 8,
@@ -66,7 +111,7 @@ WEIGHT = {"library": 1, "museum": 3, "childcare": 5, "doctors": 5, "clinic": 4, 
 
 NEED = {
     "none": (70, "Keine eigene Website gefunden"),
-    "hijacked": (72, "Domain verloren: Unter der alten Adresse läuft heute eine fremde Seite (z. B. Online-Casino)"),
+    "hijacked": (72, "Auf der Website steht heute fremde Werbung (z. B. Online-Casino): Domain verloren oder Website gehackt"),
     "suspended": (71, "Domain gesperrt: Statt der Website erscheint ein Warnhinweis"),
     "parked": (70, "Domain ist nur geparkt, es gibt keine Website"),
     "dead_domain": (67, "Eingetragene Website existiert nicht mehr (Domain erloschen)"),
@@ -81,7 +126,21 @@ NEED = {
     "unreachable": (30, "Website war beim Prüfen nicht erreichbar (kann vorübergehend sein)"),
     "not_checkable": (15, "Website erlaubt keine automatische Prüfung, Zustand unbekannt"),
 }
+# placeholders, and landline numbers that cannot exist
+FAKE_PHONE = re.compile(r"(0 ?00 ?00 ?00|8 ?88 ?88 ?88|1 ?23 ?45 ?67)$|^\+41 (2[1-7]|3[1-4]|4[1-4]|5[1-6]|6[12]|[789]1) [01]")
 BAD_MAIL = re.compile(r"(datenschutz|privacy|dsgvo|legal|no-?reply|webmaster|hosttech|localsearch|support@)", re.I)
+
+
+# public works, associations and Swiss branches of international companies: no customers for a small website
+NOT_A_CUSTOMER = re.compile(r"wasserversorgung|elektrizitätswerk|wasserwerk|werkhof|kantonsschule|verband\b|kraftwerke?\b.*\bag\b|"
+                            r"semiconductor|logistics|\((schweiz|suisse|svizzera|switzerland)\)|\b(schweiz|swiss|switzerland) (ag|gmbh|sa)\b|"
+                            r"\b(suisse|svizzera) (sa|sagl|sàrl)\b|\bpty\b|\b(australia|brisbane)$", re.I)
+
+
+def misplaced(r):
+    """Shops from overseas that the source has put on the Swiss map by mistake."""
+    p, sites = r["phone"] or "", [host_of(u) for u in listed(r)]
+    return not r["osm"] and p.startswith("+") and not re.match(r"\+(4|3|90)", p) and not any(h.endswith((".ch", ".swiss")) for h in sites)
 
 
 def site_mail(a, host):
@@ -93,6 +152,7 @@ def site_mail(a, host):
 
 
 def site_phone(a, region):
+    """The local number on the website; region: tuple of the usual area codes of the canton."""
     p = a.get("phones", [])
     pick = [x for x in p if x.startswith(region)] or [x for x in p if re.match(r"\+41 7\d", x)] or (p if len(p) == 1 else [])
     return pick[0] if pick else None
@@ -113,27 +173,57 @@ def belongs(r, a, u):
         bool(r["street"] and ascii_fold(r["street"]) in page)
 
 
-def lead(r, v, rev, design_by_host, region, dead_mail):
+# what stands at the domain of the e-mail address when it is not a website
+OWN_DOMAIN = {"mail_only": "sie wird aber nur für E-Mails gebraucht", "parked": "dort gibt es aber noch keine Website", "empty": "die Seite dort ist aber leer",
+              "error_page": "dort erscheint aber nur eine Fehlermeldung", "suspended": "sie ist aber gesperrt",
+              "unreachable": "dort antwortet aber keine Website"}
+
+
+# a page at exactly the name of the business that does not prove whose it is
+EXACT = {"branches": "aber ohne diesen Standort: vermutlich eine Filiale",
+         "no_address": "aber ohne Adresse und Telefon: kurz selbst öffnen, ob sie zu diesem Betrieb gehört",
+         "other_phone": "aber ohne Adresse und mit anderer Telefonnummer: kurz selbst öffnen, ob sie zu diesem Betrieb gehört"}
+
+
+def lead(r, v, rev, design_by_host, region, dead_mail, estimates, mails):
+    if NOT_A_CUSTOMER.search(r["name"]) or namesakes.is_chain(r):
+        return None, "not a small local business"
+    if misplaced(r):
+        return None, "not in Switzerland"
     u = choose(r, v)
     a = v.get(u) or {} if u else {}
-    status = a.get("status", "none")
-    if a.get("goodbye"):
-        return None, "Betrieb verabschiedet sich auf seiner Website"
+    status, kin = a.get("status", "none"), r.get("namesake") or {}
     if u and fetch_sites.key(u) in rev["closed"]:
         return None, rev["closed"][fetch_sites.key(u)]
     if u and fetch_sites.key(u) in rev["hijacked"]:
         status = "hijacked"
+    if a.get("foreign_script") and not belongs(r, a, u):
+        status = "hijacked"
     host = host_of(a.get("final_url") or u) if u else ""
-    business_site = host.endswith("business.site")
-    if host.endswith("digitalone.site") and status == "error_page" or business_site:
-        status = "dead_domain"
+    # pages that Google or a directory once made for everybody and has switched off: says nothing about the business
+    switched_off = "Google (business.site)" if host.endswith("business.site") else \
+        "localsearch (digitalone.site)" if host.endswith("digitalone.site") and status == "error_page" else None
+    if switched_off:
+        status, u, a = "none", None, {}
+    if status == "empty" and browser_check(fetch_sites.key(u)).get("words", 0) >= 12:
+        status, a = "not_checkable", {**a, "why": "Inhalt erscheint erst im Browser, Zustand nicht automatisch beurteilt"}
+    at = r["email"].split("@")[1] if r["email"] else None
+    mail, exact = (mails.get(at) or {}).get("status") if status == "none" else None, None
     if status not in WORKING + ("not_checkable", "under_construction", "unreachable"):
-        if r.get("possible"):
+        if mail == "not_checkable":
+            status, u, a = "unconfirmed", f"https://{at}/", {}
+        elif mail == "under_construction":
+            status, u, a = mail, f"https://{at}/", mails[at]
+        elif r.get("possible"):
             status, u, a = "unconfirmed", r["possible"], {}
+        elif r.get("exact"):
+            (u, exact), status, a = r["exact"], "unconfirmed", {}
         elif r.get("operator_site") and status == "none":
             status, u, a = "operator_site", r["operator_site"], {}
+        elif kin.get("sure") and status == "none":
+            status, u, a = "operator_site", kin["url"], {}
     working = status in WORKING
-    verify, issues, mobile, design = [], [], None, None
+    verify, issues, mobile, design, guess = [], [], None, None, None
 
     if working:
         issues = list(a["issues"])
@@ -152,6 +242,10 @@ def lead(r, v, rev, design_by_host, region, dead_mail):
             issues.insert(0, {"code": "design", "text": "Gestaltung wirkt stark veraltet oder unfertig", "pts": 40})
         elif design == "dated":
             issues.insert(0, {"code": "design", "text": "Gestaltung wirkt nicht mehr zeitgemäss", "pts": 20})
+        guess = None if design else estimates.get(u)
+        if guess and guess >= 0.6:
+            issues.insert(0, {"code": "design_estimate", "pts": 20 if guess >= 0.75 else 12,
+                              "text": "Gestaltung wirkt vermutlich nicht mehr zeitgemäss (automatische Schätzung)"})
         pts = min(100, sum(i["pts"] for i in issues))
         status = "outdated" if pts >= 40 else "dated" if pts >= 18 else "ok"
         need = 54 + pts * 0.14 if status == "outdated" else 34 + pts * 0.35 if status == "dated" else pts * 0.8
@@ -163,10 +257,28 @@ def lead(r, v, rev, design_by_host, region, dead_mail):
     else:
         need, text = NEED[status]
         reasons = [text]
-        if business_site:
-            reasons = ["Frühere Gratis-Website von Google (business.site): von Google abgeschaltet"]
+        if switched_off and status == "none":
+            reasons = [f"Keine eigene Website: nur eine automatische Seite von {switched_off}, und die ist abgeschaltet"]
+        if status == "operator_site" and r.get("operator_name"):
+            other = host_of(u) if r["operator_name"] == host_of(u) else f"«{r['operator_name']}» ({host_of(u)})"
+            need, reasons = 50, [f"Keine eigene Website gefunden; dieselbe Telefonnummer steht auf der Website von {other}"]
+            verify.append(f"Telefonnummer gehört auch zu {other}: gleicher Inhaber, Nachfolger oder dessen Website?")
+        elif status == "operator_site" and u == kin.get("url"):
+            reasons = [f"Keine eigene Website gefunden: vermutlich Filiale von «{kin['name']}», {kin['city']} ({host_of(u)})"]
+        elif kin and status == "none":
+            verify.append(f"Gleicher Name wie «{kin['name']}», {kin['city']} ({host_of(kin['url'])}): gehört er dazu?")
+        if a.get("official"):
+            need, reasons = 60, ["Nur eine Seite auf der Website der Gemeinde, keine eigene Website"]
         if status == "not_checkable" and a.get("why"):
             reasons = [a["why"]]
+        if exact:
+            reasons = [f"Unter {host_of(u)} steht eine Website mit genau diesem Namen, " +
+                       EXACT[exact]]
+        elif status == "unconfirmed" and mail:
+            reasons = [f"Zur E-Mail-Adresse gehört die Domain {at}. Ob dort eine Website läuft, liess sich nicht automatisch prüfen: "
+                       "kurz selbst öffnen"]
+        elif status == "none" and mail in OWN_DOMAIN:
+            reasons.append(f"Eigene Domain {at} ist vorhanden (E-Mail-Adresse), {OWN_DOMAIN[mail]}")
 
     if status in ("none", "dead_domain") and r.get("maybe_site"):
         verify.append(f"Domain {r['maybe_site']} gibt es, sie liess sich nicht prüfen: evtl. die Website dieses Betriebs")
@@ -174,7 +286,7 @@ def lead(r, v, rev, design_by_host, region, dead_mail):
     # contact: map data first, then what the business itself publishes on its website
     src = r.get("src", {})
     origin = lambda k: {"overture": "overture"}.get(src.get(k), "openstreetmap") if r[k] else None
-    email, phone = r["email"], r["phone"]
+    email, phone = r["email"], None if FAKE_PHONE.search(r["phone"] or "") else r["phone"]
     email_src, phone_src = origin("email"), origin("phone")
     lost_mail = None
     if email and (email.split("@")[1] in dead_mail or status == "hijacked" and email.split("@")[1] == host_of(u)):
@@ -191,12 +303,17 @@ def lead(r, v, rev, design_by_host, region, dead_mail):
     gone = status in ("dead_domain", "hijacked", "parked", "error_page", "empty", "suspended")
     if gone:
         verify.append("Website ist weg: vor dem Kontakt prüfen, ob der Betrieb noch offen ist")
+    abroad = bool(phone and not phone.startswith("+41"))
+    if abroad:
+        verify.append("Ausländische Telefonnummer: prüfen, ob es den Betrieb hier gibt")
     if ov.get("status") == "permanently_closed":
         verify.append("Eine Quelle meldet «dauerhaft geschlossen», die andere führt den Betrieb weiter")
     reg = r.get("register") or {}
     by_name = reg.get("match", "").startswith("name")
     if reg.get("liquidation"):
         verify.append("Eine Firma gleicher Branche an dieser Adresse ist in Liquidation: Betrieb geschlossen oder neuer Betreiber?")
+    if reg.get("ended"):
+        verify.append(f"{reg['ended']} (gleicher Name) wird aufgelöst. An dieser Adresse eingetragen: {reg['name']}. Gibt es den Betrieb noch?")
     if r.get("register_missing"):
         verify.append("Firma steht unter diesem Namen nicht im Handelsregister des Kantons: umbenannt, weggezogen oder gelöscht" +
                       (f". An dieser Adresse eingetragen: {reg['name']}" if reg else ""))
@@ -204,10 +321,10 @@ def lead(r, v, rev, design_by_host, region, dead_mail):
     alive = (3 if working and belongs(r, a, u) else 2 if working else 0) + (3 if by_name else 0) + \
         (1 if reg.get("match") == "address_and_trade" and not reg["liquidation"] and not r.get("register_missing") else 0) + \
         (2 if edited >= f"{TODAY.year - 1}" else 1 if edited >= f"{TODAY.year - 4}" else 0) + \
-        (1 if ov else 0) + (1 if ov and r["osm"] else 0) - (1 if gone else 0) - \
-        (2 if reg.get("liquidation") or r.get("register_missing") else 0)
-    confidence = "high" if alive >= 3 else "medium" if alive == 2 else "low"
-    if confidence == "low":
+        (1 if ov else 0) + (1 if ov and r["osm"] else 0) - (1 if gone else 0) - (1 if abroad else 0) - \
+        (2 if reg.get("liquidation") or reg.get("ended") or r.get("register_missing") else 0)
+    confidence = "low" if reg.get("ended") and not working else "high" if alive >= 3 else "medium" if alive == 2 else "low"
+    if confidence == "low" and not reg.get("ended"):
         verify.append(f"Kaum Belege, dass es den Betrieb noch gibt (Karteneintrag von {edited[:4]})" if edited else
                       "Kaum Belege, dass es den Betrieb noch gibt (nur ein Firmenverzeichnis)")
 
@@ -225,6 +342,10 @@ def lead(r, v, rev, design_by_host, region, dead_mail):
         score = min(score, 35)
     if status in ("unreachable", "unconfirmed"):
         score = min(score, 49)
+    if a.get("goodbye"):
+        score, confidence = min(score, 20), "low"
+        reasons = [f"Website meldet eine Schliessung: «… {a['goodbye'][:220]} …»"]
+        verify.insert(0, "Der Betrieb schliesst laut seiner Website oder hat schon geschlossen")
     score = max(0, min(100, round(score)))
     grade = "A" if score >= 85 else "B" if score >= 70 else "C" if score >= 50 else "D" if score >= 30 else "E"
 
@@ -235,20 +356,21 @@ def lead(r, v, rev, design_by_host, region, dead_mail):
     yes = lambda k: (bool(f[k]) if k in f else None) if working else None
     rating = a.get("own_rating") if working else None
     return {
-        "id": None, "name": r["name"], "category": r["category"], "category_de": LABEL.get(r["category"], r["category"].replace("_", " ").capitalize()),
+        "id": None, "name": r["name"], "category": r["category"], "category_de": LABEL.get(r["category"]) or LABEL_GROUP[r["group"]],
         "category_group": r["group"],
         "address": {"street": r["street"], "postcode": r["postcode"], "city": r["locality"], "municipality": r["municipality"],
                     "canton": r["canton"], "lat": r["lat"], "lon": r["lon"],
                     "street_source": "nearest_official_address" if r.get("street_guessed") else "listed"},
-        "city_population": r["population"],
+        "city_population": r["population"], "language": r.get("lang", "de"),
         "contact": {"has_phone": bool(phone), "phone": phone, "phone_source": phone_src,
                     "has_email": bool(email), "email": email, "email_source": email_src},
         "website": {
             "has_website": True if working or status == "not_checkable" else None if status in ("unreachable", "unconfirmed") else False,
             "url": (a.get("final_url") if working else None) or u, "status": status,
-            "found_via": None if not u else "own_search" if u in r.get("guessed", []) + [r.get("possible"), r.get("operator_site")] else
-                         "openstreetmap" if u == r["website"] and r["osm"] else "overture",
-            "mobile_friendly": mobile, "https": a.get("https") if working else None, "design": design if working else None,
+            "found_via": None if not u else "openstreetmap" if u == r["website"] and r["osm"] else "overture" if u in listed(
+                         {**r, "guessed": []}) else "own_search",
+            "mobile_friendly": mobile, "https": a.get("https") if working else None, "design": design or ("dated" if guess and guess >= 0.6 else None) if working else None,
+            "design_source": ("screenshot" if design else "estimate" if guess is not None else None) if working else None,
             "platform": a.get("platform") if working else None, "title": a.get("title") if working else None,
             "problems": [i["code"] for i in issues]},
         "online_presence": {
@@ -266,6 +388,7 @@ def lead(r, v, rev, design_by_host, region, dead_mail):
         "sources": sources, "map_entry_updated": edited or None, "website_checked": a.get("checked"),
         "related_businesses": r.get("related", []),
         "source_ids": {"osm": r["osm"], "overture": ov.get("id")},
+        "_rank": alive + (1 if phone and email else 0) + weight / 10 - (3 if verify else 0),
     }, None
 
 
@@ -274,14 +397,17 @@ GUIDE = {
     "website.status": {
         "none": "keine Website gefunden", "ok": "funktioniert, zeitgemäss", "dated": "in die Jahre gekommen",
         "outdated": "klar veraltet", "dead_domain": "eingetragene Adresse existiert nicht mehr",
-        "hijacked": "Domain von Fremden übernommen", "suspended": "Domain gesperrt", "parked": "Domain nur geparkt",
+        "hijacked": "Fremde Inhalte (Domain verloren oder gehackt)", "suspended": "Domain gesperrt", "parked": "Domain nur geparkt",
         "error_page": "nur Fehlermeldung", "empty": "leere Seite", "under_construction": "Baustellen-Seite",
         "placeholder": "automatische Kurzseite eines Verzeichnisses", "social_only": "nur Social Media",
         "directory_only": "nur Eintrag auf fremdem Portal", "unreachable": "nicht erreichbar, evtl. vorübergehend",
-        "unconfirmed": "Domain passt genau zum Namen, liess sich aber nicht prüfen",
+        "unconfirmed": "Domain passt genau zum Namen, liess sich aber nicht prüfen, oder die Seite dort nennt diesen Standort nicht",
         "operator_site": "keine eigene Website, url zeigt auf den dahinterstehenden Betrieb",
         "not_checkable": "Seite erlaubt keine automatische Prüfung"},
-    "website.design": "Sichtprüfung eines Screenshots: ok / dated (nicht mehr zeitgemäss) / poor (stark veraltet)",
+    "website.design": "ok / dated (nicht mehr zeitgemäss) / poor (stark veraltet)",
+    "website.design_source": "screenshot = von Auge beurteilt; estimate = automatische Schätzung aus dem Quelltext, trifft bei "
+                             "«dated» in rund 3 von 4 Fällen zu",
+    "language": "Hauptsprache der Gemeinde (de / fr / it), für die Kontaktaufnahme",
     "website.found_via": "openstreetmap / overture = eingetragen; own_search = selbst gefunden und anhand von Telefon, "
                          "Adresse oder Name bestätigt",
     "improvement.grade": {
@@ -295,6 +421,8 @@ GUIDE = {
     "commercial_register": "Abgleich mit dem Handelsregister (nur Firmen mit Sitz im Kanton). match: name / name_and_address = "
                            "gleiche Firma; address_and_trade = Firma gleicher Branche an derselben Adresse, vermutlich der "
                            "Betreiber. found=false beweist nichts: kleine Einzelfirmen müssen sich nicht eintragen",
+    "same_customer": "ids weiterer Einträge mit derselben Website, Telefonnummer, E-Mail-Adresse oder Firma (Filialen, zweiter Betrieb): "
+                     "nur einmal kontaktieren",
     "null": "null heisst immer: nicht bekannt oder nicht geprüft, nie «nein»",
 }
 
@@ -320,46 +448,81 @@ def one_per_customer(leads):
     return kept
 
 
+def number(leads, canton):
+    """Every business keeps its id in all later versions of the list, whatever its rank is then."""
+    f = DATA / f"ids_{canton}.json"
+    ids = json.loads(f.read_text()) if f.exists() else {}
+    keys = lambda x: [k for k in (x["source_ids"]["osm"], x["source_ids"]["overture"]) if k]
+    n, used = max([int(i.split("-")[1]) for i in ids.values()] or [0]), set()
+    for x in leads:
+        x["id"] = next((ids[k] for k in keys(x) if k in ids and ids[k] not in used), None)
+        if not x["id"]:
+            n += 1
+            x["id"] = f"{canton}-{n:05d}"
+        used.add(x["id"])
+        ids.update({k: x["id"] for k in keys(x)})
+    f.write_text(json.dumps(ids))
+
+
 def export(canton, limit=None):
     rows, rev = json.loads(stage(canton).read_text()), review(canton)
-    v = verdicts(sorted({u for r in rows for u in listed(r)}))
+    v = verdicts(sorted({u for r in rows for u in listed(r)}), canton)
     by_host = {}
     for f in (DATA / "render").glob("*.json"):  # the same site under another address (http, www, subpage)
         if not f.name.startswith("list") and rev["design"].get(f.stem):
             by_host.setdefault(host_of(json.loads(f.read_text())["url"]), rev["design"][f.stem])
-    region = collections.Counter(r["phone"][:6] for r in rows if r["phone"]).most_common(1)[0][0]
-    domains = sorted({r["email"].split("@")[1] for r in rows if r["email"]})
-    with cf.ThreadPoolExecutor(16) as ex:
-        dead_mail = {d for d, ok in zip(domains, ex.map(mail_works, domains)) if ok is False}
-    print(len(domains), "mail domains,", len(dead_mail), "dead:", sorted(dead_mail))
+    codes = collections.Counter(r["phone"][:6] for r in rows if r["phone"] and re.match(r"\+41 [2-6]\d", r["phone"]))
+    region = tuple(c for c, n in codes.items() if n >= 0.03 * sum(codes.values()))
+    f = DATA / f"mail_{canton}.json"
+    mail = json.loads(f.read_text()) if f.exists() else {}
+    ask = sorted({r["email"].split("@")[1] for r in rows if r["email"]} - set(mail) - FREEMAIL)
+    with cf.ThreadPoolExecutor(32) as ex:
+        mail.update({d: ok for d, ok in zip(ask, ex.map(mail_works, ask)) if ok is not None})
+    f.write_text(json.dumps(mail))
+    dead_mail = {d for d, ok in mail.items() if ok is False}
+    at = {f"https://{r['email'].split('@')[1]}/" for r in rows if r["email"]} - {f"https://{d}/" for d in FREEMAIL}
+    at = sorted(u for u in at if (fetch_sites.STORE / f"{fetch_sites.key(u)}.json.gz").exists())
+    f = DATA / f"dns_{canton}.json"
+    dns = json.loads(f.read_text()) if f.exists() else {}
+    mails = {d: {"status": "mail_only"} for d, ok in mail.items() if ok and dns.get(d) is False and dns.get(f"www.{d}") is False}
+    mails.update({host_of(u): a for u, a in verdicts(at, canton + "_guess").items() if a})
+    estimates = design_model.estimate(v)
+    namesakes.find(rows, v)
     leads, dropped = [], collections.Counter()
     for r in rows:
-        x, why = lead(r, v, rev, by_host, region, dead_mail)
+        x, why = lead(r, v, rev, by_host, region, dead_mail, estimates, mails)
         if x:
             leads.append(x)
         else:
-            dropped["closed or moved according to own website"] += 1
-    leads.sort(key=lambda x: (-x["improvement"]["score"], {"high": 0, "medium": 1, "low": 2}[x["confidence"]], x["name"]))
+            dropped[why if why.startswith("not a") else "closed or moved according to own website"] += 1
+    leads.sort(key=lambda x: (-x["improvement"]["score"], -x["_rank"], x["name"]))
     n = len(leads)
     leads = one_per_customer(leads)
     dropped["second entry of the same customer"] = n - len(leads)
-    total = len(leads)
-    leads = leads[:limit]
-    for i, x in enumerate(leads, 1):
-        x["id"] = f"{canton}-{i:04d}"
+    number(leads, canton)
+    f = DATA / "out" / f"{canton}.json"
+    f.parent.mkdir(exist_ok=True)
+    f.write_text(json.dumps({"dropped": dropped, "businesses": leads[:limit]}, ensure_ascii=False))
+    print(canton, len(leads), dict(dropped), summary(leads)["by_grade"], f"{len(dead_mail)} dead mail domains")
+
+
+def summary(leads):
     count = lambda f: dict(collections.Counter(f(x) for x in leads).most_common())
-    out = {
+    return {"by_grade": dict(sorted(count(lambda x: x["improvement"]["grade"]).items())),
+            "by_website_status": count(lambda x: x["website"]["status"]),
+            "by_category_group": count(lambda x: x["category_group"]),
+            "with_phone": sum(x["contact"]["has_phone"] for x in leads),
+            "with_email": sum(x["contact"]["has_email"] for x in leads),
+            "with_working_website": sum(x["website"]["has_website"] is True for x in leads)}
+
+
+def document(leads, title, **more):
+    """The finished file: explanation first, then the businesses."""
+    leads = [{k: v for k, v in x.items() if k != "_rank"} for x in leads]
+    return {
         "meta": {
-            "title": f"Kleine lokale Betriebe im Kanton {canton}, sortiert nach Website-Bedarf",
-            "created": TODAY.isoformat(), "businesses_in_file": len(leads), "businesses_found_in_canton": total,
-            "summary": {
-                "by_grade": dict(sorted(count(lambda x: x["improvement"]["grade"]).items())),
-                "by_website_status": count(lambda x: x["website"]["status"]),
-                "by_category_group": count(lambda x: x["category_group"]),
-                "with_phone": sum(x["contact"]["has_phone"] for x in leads),
-                "with_email": sum(x["contact"]["has_email"] for x in leads),
-                "with_working_website": sum(x["website"]["has_website"] is True for x in leads)},
-            "field_guide": GUIDE,
+            "title": title, "created": TODAY.isoformat(), "businesses_in_file": len(leads), **more,
+            "summary": summary(leads), "field_guide": GUIDE,
             "limitations": [
                 "Google-Daten fehlen: reviews ist fast überall null und google_maps.listed überall null. Google verbietet "
                 "das automatische Auslesen von Google Maps; es braucht dafür die offizielle Places-API mit eigenem Schlüssel.",
@@ -372,8 +535,3 @@ def export(canton, limit=None):
                 {"name": "Handelsregister (Zefix, Bundesamt für Justiz) über LINDAS", "licence": "offene Bundesdaten, Quellenangabe"},
                 {"name": "Websites der Betriebe", "note": "eigene Prüfung, robots.txt beachtet"}]},
         "businesses": leads}
-    f = DATA / f"leads_{canton}_{len(leads)}.json"
-    f.write_text(json.dumps(out, ensure_ascii=False, indent=1))
-    print(f, f"{f.stat().st_size / 1e6:.1f} MB", "| gefunden:", total, dict(dropped))
-    print(json.dumps(out["meta"]["summary"], ensure_ascii=False))
-    return out

@@ -27,28 +27,26 @@ HEALTH = ("physiotherapist|alternative|psychotherapist|podiatrist|optometrist|de
           "occupational_therapist|speech_therapist|nutrition_counselling|audiologist")
 OFFICE = "travel_agent"
 
+# three small questions per canton: the server lets them in much sooner than a big one
+PARTS = (
+    'nwr(area.ct)["shop"]["name"];',
+    f'nwr(area.ct)["amenity"~"^({AMENITY})$"]["name"];',
+    f'nwr(area.ct)["craft"]["name"]; nwr(area.ct)["healthcare"~"^({HEALTH})$"]["name"]; '
+    f'nwr(area.ct)["leisure"~"^({LEISURE})$"]["name"]; nwr(area.ct)["tourism"~"^({TOURISM})$"]["name"]; '
+    f'nwr(area.ct)["office"~"^({OFFICE})$"]["name"];',
+)
 POI = """[out:json][timeout:{timeout}][maxsize:{maxsize}];
 area["ISO3166-2"="CH-{c}"]->.ct;
-(
-  nwr(area.ct)["shop"]["name"];
-  nwr(area.ct)["craft"]["name"];
-  nwr(area.ct)["amenity"~"^({am})$"]["name"];
-  nwr(area.ct)["healthcare"~"^({he})$"]["name"];
-  nwr(area.ct)["leisure"~"^({le})$"]["name"];
-  nwr(area.ct)["tourism"~"^({to})$"]["name"];
-  nwr(area.ct)["office"~"^({of})$"]["name"];
-);
+({what});
 out center meta;"""
 
 
-
-def fetch(canton):
+def fetch_part(canton, part):
     # The server admits a query only if the declared limits fit its free capacity,
     # so ask for little first and raise the limits only when a query really needs more.
-    timeout, maxsize = 120, 256 * 2**20
-    for attempt in range(14):
-        query = POI.format(c=canton, am=AMENITY, he=HEALTH, le=LEISURE, to=TOURISM, of=OFFICE,
-                           timeout=timeout, maxsize=maxsize)
+    timeout, maxsize = 90, 64 * 2**20
+    for attempt in range(40):
+        query = POI.format(c=canton, what=PARTS[part], timeout=timeout, maxsize=maxsize)
         try:
             r = requests.post(OVERPASS, data={"data": query}, headers=UA, timeout=timeout + 60)
             if r.status_code == 200:
@@ -62,10 +60,25 @@ def fetch(canton):
                 err = f"HTTP {r.status_code}"
         except Exception as e:  # network trouble or bad JSON: wait and retry
             err = repr(e)[:150]
-        wait = min(15 * (attempt + 1), 90)
-        print(f"  {canton}: {err}, retry in {wait}s", flush=True)
+        wait = min(10 + 3 * attempt, 40)
+        print(f"  {canton} {part + 1}/{len(PARTS)}: {err}, retry in {wait}s ({maxsize >> 20} MB)", flush=True)
         time.sleep(wait)
     return None
+
+
+def fetch(canton):
+    out = {}
+    for part in range(len(PARTS)):
+        f = RAW / f"{canton}_poi_{part}.json"  # finished parts survive an interruption
+        els = json.loads(f.read_text()) if f.exists() else fetch_part(canton, part)
+        if not els:
+            return None
+        f.write_text(json.dumps(els, ensure_ascii=False))
+        out.update({(e["type"], e["id"]): e for e in els})
+        time.sleep(3)
+    for part in range(len(PARTS)):
+        (RAW / f"{canton}_poi_{part}.json").unlink()
+    return list(out.values())
 
 
 def main():

@@ -2,165 +2,106 @@
 
 A guess counts only if the page itself proves that it belongs to this business (phone, street or postcode + name).
 """
-import concurrent.futures as cf
-import json
 import re
-import threading
-import time
 
-import requests
-
+import usual
 from analyze import analyze
-from fetch_sites import DATA, load
+from fetch_sites import load
+from hosts import by_host
+from names import GENERIC, LEGAL, TITLE, domains
 from normalize import FREEMAIL, ascii_fold, host_of
 
-DROP = set("gmbh ag sa sarl sagl kg klg gmbhcokg co cie dr med dent vet prof dipl und and et e the der die das le la les "
-           "il by inh fmh frau herr mag phil lic eidg".split())
-PREFIX = {
-    "restaurant": ("restaurant", "gasthaus", "gasthof", "hotel"), "cafe": ("cafe", "restaurant"), "bar": ("bar",),
-    "pub": ("pub",), "fast_food": ("restaurant",), "hairdresser": ("coiffure", "coiffeur", "salon"),
-    "beauty": ("kosmetik", "beauty"), "bakery": ("baeckerei",), "butcher": ("metzgerei",), "florist": ("blumen",),
-    "doctors": ("praxis", "dr", "arztpraxis"), "doctor": ("praxis", "dr", "arztpraxis"),
-    "dentist": ("zahnarzt", "zahnarztpraxis", "praxis", "dr"), "veterinary": ("tierarzt", "tierarztpraxis"),
-    "pharmacy": ("apotheke",), "chemist": ("drogerie",), "physiotherapist": ("physio", "physiotherapie"),
-    "car_repair": ("garage",), "car": ("garage", "auto"), "bicycle": ("velo", "bike"), "hotel": ("hotel", "restaurant"), "guest_house": ("gasthaus", "hotel"),
-    "massage": ("massage",), "tailor": ("schneiderei",), "carpenter": ("schreinerei",), "painter": ("maler",),
-    "plumber": ("sanitaer",), "electrician": ("elektro",), "optician": ("optik",), "farm": ("hofladen", "hof"),
-    "clothes": ("boutique", "mode"), "shoes": ("schuhe",), "jewelry": ("goldschmied",),
-}
-GENERIC = set("restaurant gasthaus gasthof cafe bar pub coiffure coiffeur salon hair kosmetik beauty baeckerei metzgerei "
-              "blumen praxis zahnarzt zahnarztpraxis arztpraxis tierarzt tierarztpraxis apotheke drogerie physio "
-              "physiotherapie garage auto velo bike hotel massage schneiderei schreinerei maler sanitaer elektro optik "
-              "hofladen hof boutique mode schuhe pizzeria pizza kebab kebap imbiss take away takeaway bistro shop laden "
-              "studio center zentrum nails nail thai asia food haus kita kinderkrippe bibliothek galerie sport fitness "
-              "yoga atelier design art wine wein weine kiosk markt dorf stadt zug swiss schweiz".split())
+DROP = LEGAL | TITLE | set("und and et e the der die das la le les il lo gli i l d s z du de des della del di da by in dell all nell dall sull un une una uno".split())
+
+
+ELISION = re.compile(r"\b(l|d|s|qu|un|dell|all|nell|dall|sull|z)['’´`](?=\w)", re.I)
 
 
 def words(name):
-    w = [x for x in re.split(r"[^a-z0-9]+", ascii_fold(name.replace("'", "").replace("’", ""))) if x]
+    name = ELISION.sub(r"\1 ", name)  # L'Étoile -> etoile, but Rosi's -> rosis
+    w = [x for x in re.split(r"[^a-z0-9]+", ascii_fold(re.sub(r"['’´`]", "", name))) if x]
     return [x for x in w if x not in DROP]
 
 
-def candidates(b, limit=26):
-    out = _candidates(b, b["name"], 20)
+STREET = ((r"str\.?(?=[\s\d,]|$)", "strasse"), (r"\b(rte|r\.te)\.?\s", "route "), (r"\bav\.?\s", "avenue "), (r"\bch\.?\s", "chemin "),
+          (r"\bpl\.\s", "place "), (r"\b(bd|blvd|boul)\.?\s", "boulevard "), (r"\br\.\s", "rue "), (r"\bimp\.\s", "impasse "),
+          (r"\bst[.-]", "st "), (r"[,;|·•]", " "), (r"\s+", " "))
+
+
+def plain_street(s):
+    s = ascii_fold(s or "")
+    for a, b in STREET:
+        s = re.sub(a, b, s)
+    return s.strip()
+
+
+def has_street(street, page):
+    """Is this address on the page? Also as "12, rue de la Gare". page has to be prepared with plain_street."""
+    s = plain_street(street)
+    m = re.match(r"^(.*?\D)\s?(\d+)\s?([a-z]?)$", s)
+    if not m or len(m.group(1)) < 4:
+        return False
+    name, num = re.escape(m.group(1).strip()), m.group(2) + (rf"\s?{m.group(3)}" if m.group(3) else "")
+    return bool(re.search(rf"\b{name}\s?{num}(?!\d)|(?<!\d){num}\s{name}\b", page))
+
+
+def candidates(b, limit=48):
+    """Domains worth a look: the one of the e-mail address, then the usual ways to turn the name into one."""
+    out = [b["email"].split("@")[1]] if b["email"] and b["email"].split("@")[1] not in FREEMAIL else []
+    out += domains(b)
+    if b["phone"] or b["email"]:  # can be contacted, so it matters most to be right about the website
+        out += usual.more(b, out)
     reg = b.get("register") or {}
     if reg.get("match", "").startswith("name"):
-        legal = re.sub(r",.*|\bin liquidation\b", "", reg["name"], flags=re.I)
-        out += [x for x in _candidates({**b, "email": None}, legal, 8) if x not in out]
-    return out[:limit]
-
-
-def _candidates(b, name, limit):
-    out = []
-    if b["email"] and b["email"].split("@")[1] not in FREEMAIL:
-        out.append(b["email"].split("@")[1])
-    w = words(re.split(r"[|/(]| - ", name)[0])[:5]
-    if not w:
-        return out
-    towns = list(dict.fromkeys(ascii_fold(re.split(r"[ (/]", x)[0]) for x in (b["locality"], b["municipality"]) if x))
-    core = [x for x in w if x not in GENERIC] or w
-    pre = [p for p in PREFIX.get(b["category"], ()) if p not in w]
-    stems = []
-    if len(w) > 1 or w[0] not in GENERIC:
-        stems.append(w)
-    stems += [[p] + w for p in pre]
-    if core != w:
-        stems += [[p] + core for p in pre[:1]] + ([core] if len("".join(core)) > 5 else [])
-    if len(core) > 1 and b["category"] in ("doctors", "doctor", "dentist", "veterinary"):
-        stems += [[p, core[-1]] for p in ("praxis", "dr")]
-    names = []
-    for s in stems:
-        names += ["-".join(s), "".join(s)]
-    for t in [t for t in towns if t not in w][:2]:
-        names += [f"{'-'.join(w)}-{t}", f"{''.join(w)}{t}", f"{''.join(w)}-{t}"]
-        if core != w:
-            names += [f"{'-'.join(core)}-{t}", f"{''.join(core)}{t}"]
-    out += [n + ".ch" for n in dict.fromkeys(names) if 4 < len(n) < 45]
-    if len("".join(w)) > 7:
-        out.append("".join(w) + ".com")
+        legal = re.sub(r",.*|\b(in|en) liquidation\b|\bin liquidazione\b", "", reg["name"], flags=re.I)
+        out += domains({**b, "name": legal}, 8)
     return list(dict.fromkeys(out))[:limit]
-
-
-LOCAL = threading.local()
-
-
-def resolves(domain, wait=8):
-    """True / False, or None when there was no clear answer (an overloaded name server is not a "no")."""
-    if not hasattr(LOCAL, "http"):
-        LOCAL.http = requests.Session()
-    try:
-        r = LOCAL.http.get("https://cloudflare-dns.com/dns-query", params={"name": domain, "type": "A"},
-                           headers={"Accept": "application/dns-json"}, timeout=wait)
-        d = r.json() if r.ok else {}
-    except (requests.RequestException, ValueError):
-        return None
-    if d.get("Status") == 0:
-        return any(x["type"] == 1 for x in d.get("Answer", []))
-    return False if d.get("Status") == 3 else None
-
-
-def mail_works(domain):
-    """Can this domain receive mail at all? None = no clear answer."""
-    for kind, code in (("MX", 15), ("A", 1)):
-        try:
-            d = requests.get("https://cloudflare-dns.com/dns-query", params={"name": domain, "type": kind},
-                             headers={"Accept": "application/dns-json"}, timeout=10).json()
-        except (requests.RequestException, ValueError):
-            return None
-        if d.get("Status") == 3:
-            return False
-        if d.get("Status") != 0:
-            return None
-        if any(x["type"] == code and x["data"].strip() != "0 ." for x in d.get("Answer", [])):
-            return True
-    return False
-
-
-def existing(domains, workers=32, budget=60):
-    """Which domains exist; answers are remembered, so an interrupted run continues where it stopped."""
-    cache_file = DATA / "dns.json"
-    cache = json.loads(cache_file.read_text()) if cache_file.exists() else {}
-    todo, end = [d for d in sorted(domains) if d not in cache], time.time() + budget
-    with cf.ThreadPoolExecutor(workers) as ex:
-        for d, ok in zip(todo, ex.map(lambda d: resolves(d) if time.time() < end else None, todo)):
-            if ok is not None:
-                cache[d] = ok
-        slow = [d for d in todo if d not in cache][:200]  # slow name servers get a second, patient try
-        for d, ok in zip(slow, ex.map(lambda d: resolves(d, 15) if time.time() < end + 20 else None, slow)):
-            if ok is not None:
-                cache[d] = ok
-    cache_file.write_text(json.dumps(cache))
-    return {d for d in domains if cache.get(d)}, [d for d in domains if d not in cache]
 
 
 def digits(p):
     return re.sub(r"\D", "", p or "")[-9:]
 
 
-def proof(b, domain):
-    """Why this page belongs to business b, or None."""
-    d = load(f"https://{domain}/")
-    if not d:
+def phone_index(*judged):
+    """Phone number -> websites that show it (from pages visited anyway). Directories with many numbers do not count."""
+    out = {}
+    for v in judged:
+        for u, a in v.items():
+            if a and a["status"] in ("ok", "dated", "outdated") and 0 < len(a["phones"]) <= 5:
+                for p in a["phones"]:
+                    out.setdefault(digits(p), {}).setdefault(host_of(a["final_url"] or u), u)
+    return out
+
+
+def names_it(name, a, host, other=""):
+    """Does a page (verdict a) carry this business name, or is it listed under practically the same one?"""
+    page = ascii_fold(" ".join((a.get("title") or "", a.get("text") or "", a.get("contact_text") or "")))
+    core = [x for x in words(name) if x not in GENERIC and len(x) > 2] or words(name)
+    return all(x in page or x in host.replace("-", "") or x in words(other) for x in core)
+
+
+def proof(b, domain, a=None):
+    """Why this page belongs to business b, or None. a = verdict on the page; read again only if its text was shortened."""
+    if a and not (a["status"] in ("ok", "dated", "outdated") or a.get("official")):
         return None
-    a = analyze(d)
-    if a["status"] not in ("ok", "dated", "outdated"):
-        return None
+    if not a or len(a["text"]) > 8500:
+        d = load(f"https://{domain}/")
+        a = by_host(f"https://{domain}/", analyze(d)) if d else None
+        if not a or a["status"] not in ("ok", "dated", "outdated"):
+            return None
     page = ascii_fold(" ".join((a["title"] or "", a["text"], a.get("contact_text", ""))))
     phones = {digits(p) for p in a["phones"]}
     if b["phone"] and digits(b["phone"]) in phones | {digits(x) for x in re.findall(r"[\d+][\d\s/().\-]{8,18}\d", page)}:
         return "phone"
     if b["email"] and b["email"].split("@")[1] == host_of(f"https://{domain}/") and b["email"] in page + " ".join(a["emails"]):
         return "email"
-    street = ascii_fold(b["street"] or "")
-    street = re.sub(r"str\.?\b", "strasse", re.sub(r"\s+", " ", street)).strip()
-    norm = re.sub(r"str\.", "strasse", page)
     core = [x for x in words(b["name"]) if x not in GENERIC] or words(b["name"])
     named = all(x in page or x in domain.replace("-", "") for x in core)
-    if named and street and re.search(r"\d", street) and street in norm:
+    if named and has_street(b["street"], plain_street(page)):
         return "address"
     towns = {ascii_fold(x) for x in (b["locality"], b["municipality"]) if x}
     if not [x for x in core if x not in towns and x not in GENERIC]:
-        return None  # "Restaurant Zugerberg" on zugerberg.ch: the place, not the business
+        return None  # the inn is named after its village: the page may be about the village
     here = any(re.search(rf"\b{re.escape(t)}\b", page) for t in towns)
     if named and here and b["postcode"] and re.search(rf"\b{b['postcode']}\b", page):
         return "postcode+name"
@@ -169,3 +110,28 @@ def proof(b, domain):
     if named and here and len("".join(core)) >= 6 and (full in stem or any(t in stem for t in towns)):
         return "likely"
     return None
+
+
+BRANCHES = re.compile(r"\b(filialen|standorte|unsere (l(ä|ae)den|gesch(ä|ae)fte|salons|restaurants|studios)|succursales|"
+                      r"nos (magasins|salons|boutiques|adresses|restaurants)|filiali|i nostri negozi|le nostre sedi)\b", re.I)
+PLACE = re.compile(r"\b(?!20[12]\d)[1-9]\d{3}\s+[A-ZÄÖÜÉ]")  # 6300 Zug, but not "2026 Muster AG"
+
+
+def exact_name(b, a, domain):
+    """A page at exactly the name of business b that proves nothing: is it worth a look by a person?
+
+    "branches" = several shops, this one is not named; "no_address" = says nowhere where it is; "other_phone" = the same,
+    but with a phone number that is not known for b; None = somebody else.
+    """
+    text = " ".join((a.get("title") or "", a.get("text") or "", a.get("contact_text") or ""))
+    page, title = ascii_fold(text).replace(domain, " "), ascii_fold(a.get("title") or "")
+    core = [x for x in words(b["name"]) if x not in GENERIC] or words(b["name"])
+    if len(page.split()) < 30 or not all(x in page for x in core):
+        return None
+    if BRANCHES.search(text):
+        return "branches"
+    if PLACE.search(text):
+        return None
+    if not a.get("phones"):
+        return "no_address"
+    return "other_phone" if len(core) > 1 and len("".join(core)) > 8 and all(x in title for x in core) else None

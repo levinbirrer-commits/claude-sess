@@ -1,8 +1,8 @@
 // Load sites in a real browser: does the page fit a phone, and what does it look like on a desktop?
-// Usage: node render.js list.json outdir part parts      (list: [[id, url], ...])
+// Usage: node render.js list.json outdir part parts [tabs] [phone]      (list: [[id, url], ...]; phone = no desktop screenshot)
 const { chromium } = require('playwright');
 const fs = require('fs');
-const [,, listFile, out, part, parts] = process.argv;
+const [,, listFile, out, part, parts, tabs, phoneOnly] = process.argv;
 const list = JSON.parse(fs.readFileSync(listFile)).filter((_, i) => i % +parts === +part);
 (async () => {
   const start = () => chromium.launch({ args: ['--disable-dev-shm-usage', '--disable-gpu'] });
@@ -24,24 +24,27 @@ const list = JSON.parse(fs.readFileSync(listFile)).filter((_, i) => i % +parts =
         await p.waitForTimeout(600);
         // layoutWidth 390 = fits a phone, about 980 = no mobile version; innerWidth above that = something sticks out
         [r.layoutWidth, r.innerWidth] = await p.evaluate(() => [document.documentElement.clientWidth, window.innerWidth]);
+        r.words = await p.evaluate(() => (document.body ? document.body.innerText : '').split(/\s+/).filter(Boolean).length);
       } catch (e) { r.mobileError = String(e).slice(0, 160); }
       await m.close();
-      const d = await b.newContext({ viewport: { width: 1200, height: 800 }, locale: 'de-CH' });
-      const q = await d.newPage();
-      await q.route('**/*', block(['media']));
-      try {
-        await q.goto(url, { timeout: 14000, waitUntil: 'load' });
-      } catch (e) { r.desktopError = String(e).slice(0, 160); }
-      try {
-        await q.waitForTimeout(1200);
-        await q.screenshot({ path: `${out}/${id}.jpg`, type: 'jpeg', quality: 60, timeout: 10000 });
-      } catch (e) { r.shotError = String(e).slice(0, 160); }
-      await d.close();
+      if (!phoneOnly) {
+        const d = await b.newContext({ viewport: { width: 1200, height: 800 }, locale: 'de-CH' });
+        const q = await d.newPage();
+        await q.route('**/*', block(['media']));
+        try {
+          await q.goto(url, { timeout: 14000, waitUntil: 'load' });
+        } catch (e) { r.desktopError = String(e).slice(0, 160); }
+        try {
+          await q.waitForTimeout(1200);
+          await q.screenshot({ path: `${out}/${id}.jpg`, type: 'jpeg', quality: 60, timeout: 10000 });
+        } catch (e) { r.shotError = String(e).slice(0, 160); }
+        await d.close();
+      }
     } catch (e) { r.error = String(e).slice(0, 160); }
     if (JSON.stringify(r).includes('has been closed') && !(id in again)) { again[id] = 1; queue.push([id, url]); return; }
     fs.writeFileSync(`${out}/${id}.json`, JSON.stringify(r));
   };
-  await Promise.all(Array.from({ length: +(process.argv[6] || 5) }).map(async () => { while (queue.length) await one(queue.shift()); }));
+  await Promise.all(Array.from({ length: +(tabs || 5) }).map(async () => { while (queue.length) await one(queue.shift()); }));
   await b.close();
   console.log(`part ${part}: done`);
 })();

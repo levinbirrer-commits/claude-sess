@@ -1,13 +1,18 @@
 """Combine OpenStreetMap records with Overture places: fill gaps, spot closed businesses, add missing ones."""
+import collections
+import os
+import pathlib
+import pickle
 import re
 
 import duckdb
 
+from analyze import DIRECTORY
 from find_site import GENERIC, digits, words
 from normalize import (CHAINS, CLOSED, GROUP_OF, PUBLIC, SOCIAL, ascii_fold, clean_email, clean_phone, clean_url, host_of,
                        metres)
 
-FILE = "data/raw/overture_ch.parquet"
+FILE = "data/raw/places_ch.parquet"
 
 # Overture taxonomy -> our category (only local businesses with walk-in or household customers)
 TAXO = {
@@ -39,7 +44,64 @@ TAXO = {
     "funeral_services_and_cemeteries": "funeral_directors", "caterer": "caterer", "winery": "winery",
     "brewery": "brewery", "library": "library", "art_gallery": "gallery", "child_care_and_day_care": "childcare",
     "locksmith": "locksmith", "upholstery": "upholsterer", "shoe_repair": "shoemaker",
+    "spa": "beauty", "hair_stylist": "hairdresser", "grocery_store": "convenience", "convenience_store": "convenience",
+    "organic_grocery_store": "health_food", "ethical_grocery_store": "health_food", "liquor_store": "alcohol",
+    "patisserie_cake_shop": "pastry", "newspaper_and_magazines_store": "kiosk", "flowers_and_gifts_store": "florist",
+    "furniture_store": "furniture", "home_decor_store": "interior_decoration", "interior_design": "interior_decoration",
+    "lighting_store": "lighting", "home_goods_store": "houseware", "electronics_store": "electronics",
+    "computer_store": "computer", "it_service_and_computer_repair": "computer", "sporting_goods_store": "sports",
+    "musical_instrument_store": "musical_instrument", "arts_crafts_and_hobby_store": "craft",
+    "second_hand_store": "second_hand", "eyewear_store": "optician", "camera_and_photography_store": "photo",
+    "fashion_boutique": "clothes", "fashion_accessories_store": "clothes", "cosmetics_and_fragrance_store": "cosmetics",
+    "beauty_supply_store": "cosmetics", "nursery_and_gardening_store": "garden_centre", "tile_store": "tiler",
+    "auto_dealer": "car", "used_auto_dealer": "car", "automotive_service": "car_repair",
+    "auto_electrical_repair": "car_repair", "doctors_office": "doctors", "internal_medicine": "doctors",
+    "pediatric_clinic": "doctors", "dermatology": "doctors", "ophthalmology": "doctors",
+    "obstetrics_and_gynecology": "doctors", "complementary_and_alternative_medicine": "alternative",
+    "naturopathic_medicine": "alternative", "osteopathic_medicine": "alternative", "hypnotherapy": "alternative",
+    "occupational_therapy": "occupational_therapist", "nutrition_service": "nutrition_counselling",
+    "hvac_service": "hvac", "drywall_service": "painter", "flooring_contractor": "floorer", "dance_studio": "dancing_school",
+    "travel_agent": "travel_agency", "movie_theater": "cinema", "museum": "museum", "campground": "camp_site",
+    "day_care_preschool": "childcare", "funeral_service": "funeral_directors", "fitness_trainer": "fitness_centre",
+    "medical_supply_store": "medical_supply", "hearing_aid_store": "hearing_aids", "farm": "farm",
 }
+# types that say little about the trade: here the name decides if it contains a clear word
+VAGUE = {"spa", "beauty_supply_store", "grocery_store", "home_goods_store", "automotive_service", "auto_electrical_repair",
+         "interior_design", "tile_store", "electronics_store", "nursery_and_gardening_store", "beauty_salon", "farm",
+         "it_service_and_computer_repair", "drywall_service", "flooring_contractor", "doctors_office", "internal_medicine"}
+BY_NAME = [(c, re.compile(p, re.I)) for c, p in (
+    ("hairdresser", r"coiff|\bhair|haar(?!lem|see)|barber|parrucch|friseu"),
+    ("tattoo", r"tattoo|piercing"),
+    ("beauty", r"kosmetik|\bnails?\b|nagel(studio|design)|beauty|esth[ée]ti|estetic|onglerie|\blash|wimpern|institut de beaut"),
+    ("dentist", r"zahnarzt|zahnärzt|dentaire|dentist|dentari"),
+    ("veterinary", r"tierarzt|tierärzt|kleintierpraxis|vétérinaire|veterinari"),
+    ("physiotherapist", r"physioth|fisioter|\bphysio\b"), ("alternative", r"osteopath|ostéopath|osteopat|naturheil|akupunkt|\btcm\b"),
+    ("podiatrist", r"podolog|fusspflege|pédicure"), ("driving_school", r"fahrschule|auto[- ]?école|scuola guida"),
+    ("car_repair", r"\bgarage\b|carrosserie|karosserie|carrozzeria|autospritzwerk|\bpneus?\b"),
+    ("carpenter", r"schreinerei|zimmerei|holzbau|menuiserie|ébénisterie|charpente|falegnameria"),
+    ("painter", r"\bmaler(ei|geschäft|betrieb|meister)?\b|gipser|\bpeinture|plâtrerie|pittura\b|pittore\b"),
+    ("roofer", r"bedachung|dachdecker|\btoitures?\b|ferblanterie|copritetto|lattoneria|spenglerei"),
+    ("plumber", r"sanitär|sanitaires?\b|\bsanitari\b|idraulic"), ("hvac", r"heizung|lüftung|chauffage|riscaldament|kaminfeger|ramonage"),
+    ("electrician", r"\belektro(?!nik|velo|bike)|électricité|elettricità|elettricista"),
+    ("gardener", r"gartenbau|gärtnerei|gartenpflege|gartengestaltung|paysagiste|giardin(i|iere|aggio)\b"),
+    ("floorer", r"bodenbel|parkett|\bparquets?\b|revêtements de sol"), ("tiler", r"plattenleger|plattenbel|carrelage|piastrell"),
+    ("bakery", r"bäckerei|\bbeck\b|boulangerie|panetteria"), ("butcher", r"metzgerei|boucherie|macelleria"),
+    ("florist", r"\bblumen|\bfleuriste|\bfiorista|floristik"), ("cheese", r"käserei|chäsi|fromagerie|laiterie|caseificio"),
+    ("winery", r"weingut|weinbau|\bdomaine (de|du|des)\b|\bcaves? (de|du|des|à)\b|cantina|azienda vitivinicola|vigneron"),
+    ("cafe", r"\bcaf[ée]\b|tea[- ]?room|\bcaffè\b"),
+    ("restaurant", r"restaurant|ristorante|gasthaus|gasthof|\bauberge|brasserie|trattoria|osteria|pizzeria|\bgrotto\b|kebab|\bsushi"),
+    ("optician", r"\boptik\b|optique|\bottica\b"), ("jewelry", r"bijou|schmuck|goldschmied|gioielleria|juwelier"),
+    ("tailor", r"schneiderei|nähatelier|\bsartoria|retouches|änderungsatelier"),
+    ("bicycle", r"\bvelos?\b|\bcycles\b|\bbikes?\b|\bcicli\b|zweirad"),
+)]
+
+
+def trade(name, taxo, basic):
+    """Our category for an Overture place, or None if it is not a local business of interest."""
+    cat = TAXO.get(taxo) or BASIC.get(basic)
+    if cat and taxo not in VAGUE:
+        return cat
+    return next((c for c, p in BY_NAME if p.search(name)), cat)
 BASIC = {
     "restaurant": "restaurant", "casual_eatery": "restaurant", "fast_food_restaurant": "fast_food", "cafe": "cafe",
     "coffee_shop": "cafe", "bar": "bar", "lounge": "bar", "food_truck_stand": "fast_food", "hotel": "hotel",
@@ -50,20 +112,22 @@ FIX_CATEGORY = ((re.compile(r"\b(spa|massagen?)\b|wellness", re.I), "massage"),
                 (re.compile(r"\b(naturheil|kinesiolog|akupunktur|chinesische medizin|tcm)", re.I), "alternative"),
                 (re.compile(r"\bdr\.? ?m[ée]d\.? (?!dent|vet)", re.I), "doctors"),
                 (re.compile(r"\b(fusspflege|podolog)", re.I), "podiatrist"))
+# trades without a shop window
 TRADES = set("plumber electrician painter carpenter roofer gardener cleaning floorer hvac tiler photographer tailor "
              "caterer winery brewery upholsterer shoemaker".split())
 
 
 def load(canton, con=None):
     con = con or duckdb.connect()
+    con.execute("set threads to 2")
     rows = con.execute(f"""
         select id, names.primary, basic_category, taxonomy.primary, confidence, websites, socials, emails, phones,
                addresses[1].freeform, addresses[1].postcode, addresses[1].locality, operating_status,
                list_distinct(list_transform(sources, lambda x: x.dataset)), brand.names.primary,
-               (bbox.ymin + bbox.ymax) / 2, (bbox.xmin + bbox.xmax) / 2
-        from '{FILE}' where addresses[1].region in ('CH-{canton}', '{canton}')""").fetchall()
+               (bbox.ymin + bbox.ymax) / 2, (bbox.xmin + bbox.xmax) / 2, bfs
+        from '{FILE}' where canton = '{canton}'""").fetchall()
     keys = ("id name basic taxo conf websites socials emails phones street postcode locality status datasets brand "
-            "lat lon").split()
+            "lat lon bfs").split()
     out = []
     for r in rows:
         o = dict(zip(keys, r))
@@ -76,7 +140,7 @@ def load(canton, con=None):
         o["socials"] = list(o["socials"] or []) + [w for w in webs if SOCIAL.search(host_of(w))]
         o["websites"] = [w for w in webs if not SOCIAL.search(host_of(w))]
         o["w"] = words(o["name"])
-        o["cat"] = TAXO.get(o["taxo"]) or BASIC.get(o["basic"])
+        o["cat"] = trade(o["name"], o["taxo"], o["basic"])
         out.append(o)
     return out
 
@@ -111,25 +175,84 @@ def similar(a, b, towns):
     return 0.8 if min(len(ja), len(jb)) >= 7 and (ja in jb or jb in ja) else 0.0
 
 
-class Grid:
-    """Places by position, so that only the neighbourhood has to be compared."""
+class Common:
+    """Words that say nothing about who is who around a place: towns, regions, common surnames."""
 
-    def __init__(self, places, step=0.01):
-        self.step, self.cells = step, {}
+    def __init__(self, rows, municipalities):
+        self.cells, self.memo = {}, {}
+        for r in rows:
+            c = self.cells.setdefault(self.key(r["lat"], r["lon"]), [collections.Counter(), set(), 0])
+            c[0].update(set(words(r["name"])))
+            c[1].update(ascii_fold(x) for x in (r["municipality"], r["locality"]) if x)
+            c[1].update(ascii_fold(re.split(r"[ (/]", x)[0]) for x in (r["municipality"], r["locality"]) if x)
+            c[2] += 1
+
+    @staticmethod
+    def key(lat, lon):
+        return int(lat / 0.09), int(lon / 0.13)  # about 10 x 10 km
+
+    def at(self, lat, lon):
+        k = self.key(lat, lon)
+        if k not in self.memo:
+            seen, towns, n = collections.Counter(), set(), 0
+            for dy in (-1, 0, 1):
+                for dx in (-1, 0, 1):
+                    c = self.cells.get((k[0] + dy, k[1] + dx))
+                    if c:
+                        seen.update(c[0])
+                        towns |= c[1]
+                        n += c[2]
+            least = max(4, n * 0.003)
+            self.memo[k] = frozenset(towns | {w for w, m in seen.items() if m >= least})
+        return self.memo[k]
+
+
+class Index:
+    """Places that could be the same business: same phone, same website, same building, or a shared word nearby."""
+
+    def __init__(self, places, step=0.005):
+        self.step, self.cell, self.word, self.phone, self.host = step, {}, {}, {}, {}
         for o in places:
-            self.cells.setdefault((int(o["lat"] / step), int(o["lon"] / step)), []).append(o)
+            k = (int(o["lat"] / step), int(o["lon"] / step))
+            self.cell.setdefault(k, []).append(o)
+            for w in set(o["w"]):
+                self.word.setdefault((k, w), []).append(o)
+            for p in o["phones"]:
+                self.phone.setdefault(digits(p), []).append(o)
+            for u in o["websites"]:
+                self.host.setdefault(host_of(u), []).append(o)
 
-    def near(self, lat, lon):
+    def near(self, lat, lon, w, phone, host):
         y, x = int(lat / self.step), int(lon / self.step)
-        return [o for dy in (-1, 0, 1) for dx in (-1, 0, 1) for o in self.cells.get((y + dy, x + dx), ())]
+        out = {}
+        for dy in (-1, 0, 1):
+            for dx in (-2, -1, 0, 1, 2):
+                k = (y + dy, x + dx)
+                for t in set(w):
+                    for o in self.word.get((k, t), ()):
+                        out[o["id"]] = o
+                if abs(dx) < 2:
+                    for o in self.cell.get(k, ()):
+                        if abs(o["lat"] - lat) < 0.0006 and abs(o["lon"] - lon) < 0.0009:
+                            out[o["id"]] = o
+        for o in self.phone.get(phone, ()) if phone else ():
+            out[o["id"]] = o
+        for o in self.host.get(host, ()) if host and len(self.host.get(host, ())) < 40 else ():
+            out[o["id"]] = o
+        return out.values()
 
 
-def match(r, grid, towns):
+def within(a, b):
+    """One name is the other one plus a few words."""
+    return set(a) <= set(b) or set(b) <= set(a) or "".join(a) in "".join(b) or "".join(b) in "".join(a)
+
+
+def match(r, index, common):
     """Best Overture entry for record r, or None."""
     rw, rs = words(r["name"]), street_key(r["street"])
     rphone, rhost = digits(r["phone"]), host_of(r["website"]) if r["website"] else None
-    best, score = None, 0
-    for o in grid.near(r["lat"], r["lon"]):
+    best, score, towns = None, 0, common.at(r["lat"], r["lon"])
+    for o in index.near(r["lat"], r["lon"], rw, rphone, rhost):
         d = metres((r["lat"], r["lon"]), (o["lat"], o["lon"]))
         phone = bool(rphone) and rphone in {digits(p) for p in o["phones"]}
         host = bool(rhost) and rhost in {host_of(w) for w in o["websites"]}
@@ -141,19 +264,22 @@ def match(r, grid, towns):
         kind = GROUP_OF.get(o["cat"], "retail") if o["cat"] else None
         kind = "trades" if o["cat"] in TRADES else kind
         same_kind = kind == r["group"] or o["cat"] == r["category"]
-        clash = kind is not None and not same_kind
+        clash = kind is not None and not same_kind and not {kind, r["group"]} <= HOSPITALITY
         addr = bool(rs[0] and rs[1]) and street_key(o["street"]) == rs
         s = 0
         if phone and sim >= 0.4:
             s = 5 + sim
         elif host and (sim >= 0.4 or d < 60):
             s = 4 + sim
-        elif sim >= 0.99 and (addr or d < 80) and not clash:
+        elif sim >= 0.99 and (addr or d < 80) and ("".join(rw) == "".join(o["w"]) or not clash):
             s = 3.5 + same_kind
         elif sim >= 0.5 and (addr or d < 60) and same_kind:
             s = 3 + sim
         elif sim >= 0.99 and same_kind and len("".join(rw)) > 5:
             s = 2.5
+        elif addr and sim >= (0.8 if clash else 0.5) and (not clash or within(rw, o["w"])) and \
+                not (NOT_LOCAL.search(o["name"]) and not NOT_LOCAL.search(r["name"])):
+            s = 1.5 + sim  # same door and name, other trade or none given: the butcher who also runs the snack bar
         if s:
             s += o["conf"] * 0.3 - d / 5000
             if s > score:
@@ -161,11 +287,11 @@ def match(r, grid, towns):
     return best
 
 
-def enrich(rows, places, towns):
+def enrich(rows, places, common):
     """Fill missing contact data from the matching Overture entry. Returns the entries that were used."""
-    used, grid = set(), Grid(places)
+    used, index = set(), Index(places)
     for r in rows:
-        o = match(r, grid, towns)
+        o = match(r, index, common)
         r["overture"] = None
         if not o:
             continue
@@ -187,7 +313,11 @@ def enrich(rows, places, towns):
 NOT_LOCAL = re.compile(r"(taxi|verkehrsbetriebe|holding|management|consult|capital|trading|invest|pharma|biotech|"
                        r"international|global|logisti|software|solutions|systems|industr|export|import|treuhand|"
                        r"immobilien|versicherung|finanz|engineering|group\b|holdings|ventures|crypto|token|labs?\b|apartment|"
-                       r"airhome|airbnb|associa|verein|stiftung|gemeinde|nothelfer|zahnarztzentrum)", re.I)
+                       r"airhome|airbnb|associa|verein|stiftung|gemeinde|nothelfer|zahnarztzentrum|fiduciaire|fiduciaria|immobili[eè]r|"
+                       r"immobiliare|assurance|assicurazion|conseils?\b|consulen|fondation|fondazione|commune de|comune di|"
+                       r"samaritains|syndicat|sindacato|gewerkschaft|architekt|architect|notariat|notaire|avocat|avvocat|"
+                       r"rechtsanw|anwaltskanzlei|spitex|pfarrei|paroisse|parrocchia|kirche|église|chiesa|hochschule|"
+                       r"universit|kantonsspital|regionalspital|\bspital\b|hôpital|ospedale|klinik|clinique|clinica)", re.I)
 
 
 def multi_location_hosts(con=None, limit=6):
@@ -202,21 +332,43 @@ def multi_location_hosts(con=None, limit=6):
     return {h: n for h, n in rows if h}
 
 
-def additions(rows, places, used, lookup, canton, towns, min_conf=0.75):
+def sites_by_phone(con=None):
+    """Phone number -> websites listed with it anywhere in the country, maybe under another name."""
+    memo = pathlib.Path(FILE).with_name("sites_by_phone.pkl")
+    if memo.exists() and memo.stat().st_mtime > pathlib.Path(FILE).stat().st_mtime:
+        return pickle.loads(memo.read_bytes())
+    con = con or duckdb.connect()
+    con.execute("set threads to 2")
+    out = {}
+    for phones, webs, name in con.execute(f"select phones, websites, names.primary from '{FILE}' "
+                                          "where len(phones) > 0 and len(websites) > 0").fetchall():
+        nums = {digits(p) for p in (clean_phone(x) for x in phones) if p}
+        for u in (clean_url(w) for w in webs):
+            h = host_of(u) if u else ""
+            if h and not SOCIAL.search(h) and not DIRECTORY.search(h):
+                for n in nums:
+                    out.setdefault(n, {}).setdefault(h, (u, name))
+    tmp = memo.with_suffix(f".{os.getpid()}")
+    tmp.write_bytes(pickle.dumps(out))
+    tmp.rename(memo)  # several cantons may do this at the same time
+    return out
+
+
+def additions(rows, places, used, lookup, canton, common, min_conf=0.75):
     """Businesses only Overture knows (needs a clear category, contact data and more than one weak source)."""
     phones = {digits(r["phone"]) for r in rows if r["phone"]}
     hosts = {host_of(r["website"]) for r in rows if r["website"]}
     at = {}
     for r in rows:
-        at.setdefault(street_key(r["street"]), []).append(words(r["name"]))
+        at.setdefault((street_key(r["street"]), r["bfs"]), []).append(words(r["name"]))
     out = []
     for o in places:
         if (o["id"] in used or o["conf"] < min_conf or not o["cat"] or o["status"] in ("permanently_closed", "temporarily_closed")
-                or o["brand"] or NOT_LOCAL.search(o["name"]) or o["datasets"] == ["BrightQuery"] and o["conf"] < 0.9
+                or o["brand"] or NOT_LOCAL.search(o["name"]) and o["cat"] not in ("veterinary", "dentist") or o["datasets"] == ["BrightQuery"] and o["conf"] < 0.9
                 or CHAINS.search(o["name"]) or PUBLIC.search(o["name"]) or CLOSED.search(o["name"])
                 or not (o["phones"] or o["websites"]) or not o["street"]):
             continue
-        key = street_key(o["street"])
+        key, towns = (street_key(o["street"]), o["bfs"]), common.at(o["lat"], o["lon"])
         if (o["phones"] and digits(o["phones"][0]) in phones or o["websites"] and host_of(o["websites"][0]) in hosts
                 or any(similar(w, o["w"], towns) >= 0.5 for w in at.get(key, ()))):
             continue  # already in the list
@@ -252,16 +404,18 @@ def additions(rows, places, used, lookup, canton, towns, min_conf=0.75):
 HOSPITALITY = {"gastronomy", "accommodation"}
 
 
-def unite(rows, towns):
+def unite(rows, common):
     """One entry per customer: the same house listed as hotel and restaurant, shops listed twice and the like."""
     w = [words(r["name"]) for r in rows]
     key = [street_key(r["street"]) for r in rows]
     fill = lambda r: sum(bool(r[k]) for k in ("phone", "email", "website", "facebook", "opening_hours")) + bool(r["osm"])
     order = sorted(range(len(rows)), key=lambda i: -fill(rows[i]))
-    kept = []
+    kept, cells = [], {}
     for i in order:
         a = rows[i]
-        for j in kept:
+        y, x = int(a["lat"] / 0.006), int(a["lon"] / 0.008)
+        towns = common.at(a["lat"], a["lon"])
+        for j in [j for dy in (-1, 0, 1) for dx in (-1, 0, 1) for j in cells.get((y + dy, x + dx), ())]:
             b = rows[j]
             if abs(a["lat"] - b["lat"]) > 0.006 or abs(a["lon"] - b["lon"]) > 0.008:
                 continue
@@ -286,4 +440,5 @@ def unite(rows, towns):
                 break
         else:
             kept.append(i)
+            cells.setdefault((y, x), []).append(i)
     return [rows[i] for i in sorted(kept)]

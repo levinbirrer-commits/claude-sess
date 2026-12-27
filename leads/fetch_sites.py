@@ -9,7 +9,6 @@ import hashlib
 import json
 import pathlib
 import re
-import socket
 import threading
 import time
 from urllib.parse import urljoin, urlsplit, urlunsplit
@@ -18,6 +17,8 @@ from urllib.robotparser import RobotFileParser
 import requests
 import urllib3
 from lxml import html as LH
+
+from resolver import site_exists
 
 DATA = pathlib.Path(__file__).parent / "data"
 STORE = DATA / "sites"
@@ -33,30 +34,34 @@ _local = threading.local()
 def session():
     if not hasattr(_local, "s"):
         _local.s = requests.Session()
+        # the proxy counts idle connections too, so keep only those of the current site
+        _local.s.mount("https://", requests.adapters.HTTPAdapter(pool_connections=2, pool_maxsize=2))
         _local.s.headers.update(HEADERS)
     return _local.s
 
 
 def key(url):
-    return hashlib.sha1(url.encode()).hexdigest()[:20]
+    """The same page listed as http, https, with or without www is one page."""
+    p = urlsplit(url)
+    host = (p.hostname or "").removeprefix("www.") + (f":{p.port}" if p.port else "")
+    return hashlib.sha1(f"{host}{p.path.rstrip('/')}?{p.query}".encode()).hexdigest()[:20]
 
 
-def dns_ok(host):
-    for h in (host, "www." + host if not host.startswith("www.") else host[4:]):
-        for _ in range(2):
-            try:
-                socket.getaddrinfo(h, 443)
-                return True
-            except socket.gaierror as e:
-                if e.errno != socket.EAI_AGAIN:
-                    break
-                time.sleep(1)
-            except UnicodeError:
-                break
-    return False
+class Busy(Exception):
+    """Our own way out is overloaded: says nothing about the website."""
 
 
 def get(url, timeout=(8, 15)):
+    for pause in (3, 8, 20, None):
+        meta, body = _get(url, timeout)
+        if meta["ok"] or not re.search(r"Tunnel connection failed: (429|503|408)", meta["error"]):
+            return meta, body
+        if pause is None:
+            raise Busy
+        time.sleep(pause)
+
+
+def _get(url, timeout):
     t = time.time()
     try:
         with session().get(url, timeout=timeout, stream=True, allow_redirects=True) as r:
@@ -102,10 +107,11 @@ def contact_link(body, base):
 
 
 def visit(url):
+    res = {"url": url, "checked": time.strftime("%Y-%m-%d")}
+    url = re.sub(r"//(?:www\.)?([\w-]+)\.jimdo\.com", r"//\1.jimdofree.com", url)  # free pages have moved there
     p = urlsplit(url)
     host = p.hostname
-    res = {"url": url, "checked": time.strftime("%Y-%m-%d")}
-    if not dns_ok(host):
+    if site_exists(host) is False:
         return {**res, "outcome": "no_dns"}, b"", b""
     path = (p.path or "/", p.query)
     secure = urlunsplit(("https", p.netloc.replace(":80", ""), *path, ""))
@@ -165,6 +171,8 @@ def save(url, retry=False):
         return "cached"
     try:
         res, body, extra = visit(url)
+    except Busy:
+        return "busy"  # nothing is stored, the next run tries again
     except Exception as e:  # one odd site must not stop the run
         res, body, extra = {"url": url, "outcome": "unreachable", "error": repr(e)[:300]}, b"", b""
     res["html"] = body.decode("latin-1")
@@ -182,9 +190,10 @@ def load(url):
     return d
 
 
-def run(urls, workers=20, budget=None, retry=False):
+def run(urls, workers=32, budget=None, retry=False):
     """Fetch all urls; with a time budget, stop cleanly and report how many are left."""
     STORE.mkdir(parents=True, exist_ok=True)
+    urls = list({key(u): u for u in sorted(urls, key=lambda u: (u.startswith("https"), "//www." in u))}.values())
     todo = [u for u in urls if retry or not (STORE / f"{key(u)}.json.gz").exists()]
     t, done = time.time(), {}
     with cf.ThreadPoolExecutor(workers) as ex:
@@ -195,6 +204,8 @@ def run(urls, workers=20, budget=None, retry=False):
             for f in finished:
                 running.pop(f)
                 done[f.result()] = done.get(f.result(), 0) + 1
+                if sum(done.values()) % 500 == 0:
+                    print(f"{sum(done.values())}/{len(todo)} after {time.time()-t:.0f}s {done}", flush=True)
                 if not budget or time.time() - t < budget:
                     u = next(it, None)
                     if u:

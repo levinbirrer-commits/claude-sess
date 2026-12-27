@@ -1,5 +1,8 @@
 """Turn raw OpenStreetMap elements into standardized business records."""
+import functools
+import json
 import math
+import pathlib
 import re
 import unicodedata
 from urllib.parse import urlsplit, urlunsplit
@@ -54,27 +57,52 @@ CHAINS = re.compile(
     r"bächli bergsport|butlers|nespresso|swarovski|pandora|christ uhren|bucherer|rhomberg|street one|cecil|"
     r"yendi|modissa|we fashion|tommy hilfiger|marc o'?polo|benetton|gerry weber|triumph|beldona|"
     r"pro ?optik|optic 2000|bayard|blue tomato|aldo|geox|pop swatch|swatch|decathlon|hornbach|jumbo|obi|"
-    r"bauhaus|do it \+ garden|coop bau|landi|agrola|top cc|aligro|prodega|quickline|wwz)\b", re.I)
+    r"bauhaus|do it \+ garden|coop bau|landi|agrola|top cc|aligro|prodega|quickline|wwz|"
+    # found by looking for the same name and website in many towns
+    r"wild bean|calida|caroll|new yorker|takko|the swiss collector|tschümperlin|boss (menswear|shop|store)|berchtold rein|"
+    r"revolution (mini-?)?laundry|petfriends|spettacolo|thomas sabo|rohrmax|au rubis|wall street english|orsay|discountfit|"
+    r"metrosun|sun world sonn|steiner-beck|christen beck|beck hitz|wälchli bäckerei|franz carl weber|fleur de pains|"
+    r"sushi mania|negishi|nooch|jeans shop|burgermeister|mccaf[eé]|lacoste|falconeri|max poulet|tchibo|chickeria|yamamay|"
+    r"zadig ?& ?voltaire|euromaster|pneu egger|adam touring|bestdrive|first stop|premio reifen|walder schuhe|carglass|"
+    r"pharmacie ?plus|pharmacieplus|toppharm|dropa|medbase|achillea|coop pronto|naville|interdiscount|melectronics|"
+    r"mrs\.? ?sporty|one training|fitnesspark|activfitness|jetts|crossklinik|adent|ardentis|swiss smile|"
+    r"optic ?2000|afflelou|berdoz|beltone|auris h[öo]r|jean[- ]louis david|franck provost|dessange|saint algue|gidor|"
+    r"okaïdi|orchestra|petit bateau|jacadi|promod|pimkie|celio|etam|camaïeu|bongénie|fnac|maisons? du monde|"
+    r"pizza hut|five guys|luigia|manora|autogrill|marché mövenpick|ditsch|five spice|coop restaurant|migros restaurant|"
+    r"schubiger|möbel märki|top ?tip|diga möbel|matratzen concord|hästens|roche bobois|electroplus|euronics|"
+    r"hotelplan|helvetic tours|globetrotter|knecht reisen|ltur|sixt|europcar|hertz|avis (auto|rent)|enterprise rent|"
+    r"swiss casinos|pathé|blue cinema|kitag|cinérive|globus|bongenie|loeb|coop city|jelmoli)\b|^(müller|guess|boss|morgan|bonita|"
+    r"jott|aeschbach|avis|avec|only|fust|salt|post|die post|la poste|la posta)$", re.I)
 # public facilities, not businesses
 PUBLIC = re.compile(r"(turnhalle|sporthalle|sportplatz|sportanlage|hallenbad|freibad|strandbad|schwimmbad|seebad|badi\b|"
                     r"gymnastikhalle|schulhaus|mehrzweck|tennisplatz|\b\d+(/\d+)? ?m\b|schützen|schiess|jugendzentrum|"
                     r"psychiatri|spital\b|alzheimer|hochschule|\bPH Zug|studienbibliothek|staatsarchiv|"
-                    r"salle de (gym|sport)|piscine|stade|palestra|piscina|hôpital|ospedale)", re.I)
+                    r"salles? (de (gym|sport)|omnisport|polyvalent|communale|des fêtes)|halle (de|des) (sport|fête)|piscine|patinoire|"
+                    r"\bstade\b|centre (sportif|omnisport)|terrain de|collège (de|du|des)|école (primaire|secondaire|enfantine)|"
+                    r"palestra (com|scol|scuol)|piscina|centro sportivo|campo sportivo|stadio|scuola (elementare|media|dell.infanzia)|"
+                    r"hôpital|ospedale|clinica psichiatrica|eisbahn|eishalle|kunsteisbahn|stadion|sportanlagen|gemeindesaal|"
+                    r"pfarreiheim|kirchgemeinde|feuerwehr|zivilschutz)", re.I)
 # facilities that count only if they present themselves as a business (have a website) or clearly are one
 SOFT = {"sports_centre", "events_venue", "arts_centre", "studio", "theatre", "camp_site"}
 SPORT_BIZ = re.compile(r"(fit|yoga|tennis|boulder|kletter|squash|padel|pilates|gym\b|dance|tanz|kampf|karate|judo|"
                        r"wingtsun|boxing|boxen|crossfit|training|sportcenter|sportzentrum|bowling|golf|reit|trampolin)", re.I)
 
 KITA = re.compile(r"\b(kita|krippe|kinderkrippe|kindertagesstätte|tagesstätte|spielgruppe|crèche|garderie|"
-                  r"nido|chinderhuus|kinderhaus|hort|day ?care|nursery)", re.I)
-CLOSED = re.compile(r"\b(geschlossen|closed|fermé|chiuso|ehemals|ehem\.|zu vermieten|leer)\b", re.I)
+                  r"nido|micronido|preasilo|pre-asilo|chinderhuus|chinderhus|kinderhaus|hort|day ?care|nurser(y|ie)|"
+                  r"garderie|structure d.accueil|uape|jardin d.enfants|halte-garderie|petite enfance|waldspielgruppe)", re.I)
+CLOSED = re.compile(r"\b(geschlossen|closed|fermée?|chiuso|ehemals|ehem\.|zu vermieten|leer|anciennement|à louer|ex-)\b", re.I)
 FREEMAIL = set("gmail.com googlemail.com bluewin.ch hotmail.com hotmail.ch gmx.ch gmx.net gmx.de outlook.com "
                "outlook.de icloud.com me.com mac.com yahoo.com yahoo.de yahoo.fr hispeed.ch sunrise.ch swissonline.ch "
                "live.com live.de msn.com web.de protonmail.com proton.me pm.me tiscali.ch vtxmail.ch netplus.ch "
                "ticino.com freesurf.ch datazug.ch quickline.ch bluemail.ch swissmail.org romandie.com "
-               "vtxnet.ch mail.ch gawnet.ch besonet.ch".split())
+               "vtxnet.ch mail.ch gawnet.ch besonet.ch netplus.ch citycable.ch urbanet.ch worldcom.ch econophone.ch "
+               "yahoo.it hotmail.it libero.it hotmail.fr orange.fr wanadoo.fr free.fr laposte.net sfr.fr live.fr "
+               "tcnet.ch shinternet.ch rega-sense.ch kabelnet.ch ggs.ch thurweb.ch leunet.ch rhone.ch omedia.ch "
+               "sefanet.ch valaiscom.ch fastnet.ch infomaniak.ch active.ch span.ch evard.ch net2000.ch".split())
 SOCIAL = re.compile(r"(^|\.)(facebook\.com|fb\.com|fb\.me|instagram\.com|tiktok\.com|linkedin\.com|youtube\.com|"
-                    r"twitter\.com|x\.com|linktr\.ee|wa\.me)$", re.I)
+                    r"twitter\.com|x\.com|linktr\.ee|wa\.me|whatsapp\.com|beacons\.ai|bio\.site|linkin\.bio|lnk\.bio|taplink\.cc|"
+                    r"t\.me|youtu\.be|myspace\.com|pinterest\.[a-z]+|threads\.net|soundcloud\.com|spotify\.com|snapchat\.com|"
+                    r"g\.page|g\.co|goo\.gl|share\.google|google\.[a-z.]+|bit\.ly|tinyurl\.com|forms\.gle)$", re.I)
 
 
 def first(t, *keys):
@@ -106,6 +134,45 @@ def clean_url(v):
 def host_of(url):
     h = (urlsplit(url).hostname or "").lower()
     return h[4:] if h.startswith("www.") else h
+
+
+PUBLIC_BODY = re.compile(r"^(gemeinde|stadt|commune|ville|comune|citta|gde|mairie|einwohnergemeinde)-?((de|di|du|da|la|von)-)?")
+CANTON_CODES = "zh be lu ur sz ow nw gl zg fr so bs bl sh ar ai sg gr ag tg ti vd vs ne ge ju".split()
+# words of town, canton and tourist office websites
+TOWN_WORDS = re.compile(r"gemeinderat|gemeindeverwaltung|gemeindeversammlung|gemeindekanzlei|gemeindepräsident|einwohnerdienste|"
+                        r"einwohnerkontrolle|einwohnergemeinde|ortsbürger|bürgergemeinde|stadtrat|stadtverwaltung|stadtkanzlei|online-?schalter|"
+                        r"steueramt|bauamt|kanton|abfall|volksabstimmung|regierungsrat|politik|behörden|verwaltung|tourismus|gästekarte|skigebiet|"
+                        r"ferienwohnungen|administration communale|conseil (?:communal|municipal|général)|municipalité|contrôle des habitants|"
+                        r"déchet|guichet|autorités|votations|office du tourisme|tourisme|hébergement|"
+                        r"municipio|cancelleria|consiglio comunale|ufficio tecnico|sportello|rifiuti|votazioni|turismo|vschinauncha|vischnanca|chanzlia", re.I)
+
+
+@functools.lru_cache(None)
+def towns():
+    """Domain names of municipalities (biel, bienne, biel-bienne, wil, wil-sg ...)."""
+    f = pathlib.Path(__file__).parent / "data" / "municipalities.json"
+    out = set(CANTON_CODES)
+    for m in json.loads(f.read_text()):
+        for n in {m["name"], *m["name"].split("/")}:
+            n = ascii_fold(re.sub(r"\s*\(.*?\)", "", n))
+            for x in (n, re.sub(r"\s\w{2}$", "", n)):
+                for y in (re.sub(r"[^a-z]", "", x), re.sub(r"[^a-z]+", "-", x).strip("-")):
+                    out |= {y, f"{y}-{m['canton'].lower()}", y + m["canton"].lower()}
+    return frozenset(x for x in out if len(x) > 1)
+
+
+def official_host(host):
+    """Could this be the website of a municipality or canton? E.g. gemeinde-buochs.ch, bibliothek.zug.ch, wil-sg.ch"""
+    return host.endswith(".ch") and PUBLIC_BODY.sub("", host[:-3].split(".")[-1]) in towns()
+
+
+def town_page(url, text):
+    """Is this page part of the website of a town, canton or tourist office? Families and firms carry names of towns too, so the
+    text has to fit; a separate address below it (bibliothek.zug.ch) counts as the website of the library."""
+    host, path = host_of(url), urlsplit(url).path.strip("/")
+    if not official_host(host) or host.count(".") > 1 and host.split(".")[0] not in ("stadt", "gemeinde", "ville", "commune"):
+        return False
+    return bool(PUBLIC_BODY.match(host)) or len(path) > 5 or len(text) < 200 or len({w.lower() for w in TOWN_WORDS.findall(text)}) >= 2
 
 
 def clean_phone(v):
@@ -227,7 +294,7 @@ def same_business(a, b):
 
 def dedupe(rows, stats):
     """The same business is sometimes mapped twice (point and building)."""
-    keep, seen = [], {}
+    keep, seen, cells = [], {}, {}
     for r in sorted(rows, key=lambda r: -sum(v is not None for v in r.values())):
         key = re.sub(r"[^a-z0-9]", "", ascii_fold(r["name"]))
         twin = next((k for k in seen.get(key, []) if metres((r["lat"], r["lon"]), (k["lat"], k["lon"])) < 120), None)
@@ -237,9 +304,11 @@ def dedupe(rows, stats):
                     twin[f] = v
             stats["duplicate"] += 1
             continue
-        if any(same_business(r, k) for k in keep if abs(r["lat"] - k["lat"]) < 0.001):
+        y, x = int(r["lat"] / 0.001), int(r["lon"] / 0.0014)
+        if any(same_business(r, k) for dy in (-1, 0, 1) for dx in (-1, 0, 1) for k in cells.get((y + dy, x + dx), ())):
             stats["duplicate"] += 1
             continue
         seen.setdefault(key, []).append(r)
+        cells.setdefault((y, x), []).append(r)
         keep.append(r)
     return keep

@@ -1,0 +1,84 @@
+"""Branches that no source marks as such: no website of its own, but a business nearby with the same name and trade has one."""
+import collections
+import json
+
+from analyze import DIRECTORY
+from build import DATA, WORKING, choose, listed
+from merge import FILLER, metres, words
+from names import GENERIC
+from normalize import SOCIAL, ascii_fold, host_of
+
+FOOD = {"gastronomy", "accommodation", "food_shop"}
+
+# Whole names (without town and legal form) that stand in many towns: chains, brands and flying shops, found by counting.
+CHAINS = {
+    "shop": """anouk|alja|bosshard farben|express yourself|carnaby|clochard|metro boutique|perosa|spielkiste|nile|felix buehler|modeva|
+        switcher|zueri oberlaender straeusse|bally|blue lemon|christ montres bijoux|desigual|revendo|belcolor flooring|bershka|
+        buecher brocky|canon schweiz|canon suisse|chopard|dq solutions|dq solutions filiale|fontis|guebelin|hublot|kilchenmann|loro piana|
+        rent a box|spilag|sport fabrik|heytens|italian suits|lehner versand|maison lorenz bach|max moi|maxi bazar|maxi zoo|mode keller|
+        mode weber|oska|rolex|rrrevolve|schwaninger|tara style|tigota|tissot|ufa|wingo|world of jeans|zweiblatt concept store|
+        twentyfour sport|cartier|devred 1902|fizzen|glutform|bookbinders design|intersport|stoeckli|
+        prima|kkiosk|topshop|top shop|lolipop|lollipop|crai|nicolas|edelweiss market|martel|rio|aess bar|aperto|laveba|laveba shop|
+        fleisch discount|kiss ground|pam|smokee|hanftheke|lindt|powerfood|proxi|chez mamie|
+        renault|bmw|honda|mercedes benz|hyundai|mazda|citroen|peugeot|seat|volkswagen|vw|volvo|opel|toyota|ford|fiat|skoda|audi|kia|
+        nissan|suzuki|subaru|jeep|porsche|smart|dacia|alfa romeo|lexus|jaguar|land rover|mitsubishi|cupra|ferrari|maserati|
+        lamborghini|bentley|rent a bike|pneuhaus frank|thoemus factory store|ciclissimo|nextbike|desa autoglass|
+        newcopystore|new copy store|texpress|texpress textilpflege|texsana|terlinden|copytrend|cwt|pompes funebres generales|
+        parfum christian dior|parfums christian dior|maximilien coiffure|fuchs hairteam|moving hair|chanel|clinik|drycut|
+        rossmann|bestsmile|rueckenschmerz zentrum|cliniodent zahnarzt|hoerzentrum schweiz|lungenliga zentralschweiz|
+        rodiag diagnostic centers roentgeninstitut|mister minit|ekz eltop|heizungsmacher|sanitaernotfalldienst|
+        schaefer stammbach partner|subag tech|swisspro""",
+    "food": """big burger|happy bowl|black tap|stars stripes|golden india|manu gelato|inglewood|yushu|oakberry|royal donuts|giga tacos|
+        go4tacos|supreme tacos|pret a manger|us mex|anstatthotel|b smart motel|b smart hotel|burek king|pizzaway"""}
+CHAINS = {kind: {" ".join(x.split()) for x in names.split("|")} for kind, names in CHAINS.items()}
+
+
+def bare(r):
+    """Words of the name without town and legal form."""
+    town = {ascii_fold(x) for x in (r["locality"], r["municipality"]) if x}
+    return [x for x in words(r["name"]) if x not in town]
+
+
+def is_chain(r):
+    return " ".join(bare(r)) in CHAINS["food" if r["group"] in ("gastronomy", "accommodation") else "shop"]
+
+
+def key(r):
+    """What tells this firm from others: name without trade words, plus the kind of business."""
+    core = sorted({x for x in bare(r) if x not in GENERIC and x not in FILLER and len(x) > 2})
+    return " ".join(core) + "|" + ("food" if r["group"] in FOOD else r["group"]) if core else None
+
+
+def common():
+    """Names that unrelated businesses share (inns above all): five towns or more, or two different websites."""
+    f, stages = DATA / "common_names.json", sorted(DATA.glob("stage_*.json"))
+    if f.exists() and f.stat().st_mtime > max(s.stat().st_mtime for s in stages):
+        return set(json.loads(f.read_text()))
+    towns, hosts = collections.defaultdict(set), collections.defaultdict(set)
+    for s in stages:
+        for r in json.loads(s.read_text()):
+            if k := key(r):
+                towns[k].add(r["bfs"])
+                hosts[k] |= {h for h in map(host_of, listed(r)[:1]) if not SOCIAL.search(h) and not DIRECTORY.search(h)}
+    out = sorted(k for k in towns if len(towns[k]) > 4 or len(hosts[k]) > 1)
+    f.write_text(json.dumps(out))
+    return set(out)
+
+
+def find(rows, v, far=20000, near=10000):
+    """Note at every business without a website which one nearby it may belong to; sure = most likely a branch."""
+    shared, by = common(), collections.defaultdict(list)
+    for r in rows:
+        if (k := key(r)) and k not in shared:
+            by[k].append(r)
+    for group in by.values():
+        has = [(r, u) for r in group if (u := choose(r, v)) and v[u]["status"] in WORKING]
+        for r in group if len({host_of(u) for _, u in has}) == 1 else ():
+            if any(r is o for o, _ in has):
+                continue
+            d, i = min((metres((r["lat"], r["lon"]), (o["lat"], o["lon"])), i) for i, (o, _) in enumerate(has))
+            other, u = has[i]
+            if d < far:
+                a, b = set(bare(r)), set(bare(other))
+                alike = "".join(bare(r)) == "".join(bare(other)) or r["category"] == other["category"] and (a <= b or b <= a)
+                r["namesake"] = {"name": other["name"], "city": other["locality"], "url": u, "sure": alike and d < near}

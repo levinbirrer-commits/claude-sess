@@ -18,31 +18,55 @@ PARKED = re.compile(
     r"site temporarily unavailable|welcome to nginx|apache2? (ubuntu |debian )?default page|it works!|index of /|"
     r"site not (found|published)|web server.s default page|there is no web site at this address|domain reserviert|"
     r"site temporarily closed|website (is )?(expired|offline|deaktiviert)|keine website|no website|"
-    r"domain-auktion|nicsell|hugedomains|afternic|domain (jetzt )?(kaufen|erwerben|verfügbar))", re.I)
+    r"domain-auktion|nicsell|hugedomains|afternic|domain (jetzt )?(kaufen|erwerben|verfügbar)|"
+    r"(nom de )?domaine (est |a été |n.est )?(pas )?(encore )?(à vendre|réservé|enregistré|configuré|expiré|en vente)|"
+    r"site (web )?n.est pas (encore )?(disponible|en ligne|configuré)|aucun site|"
+    r"dominio (è )?(stato )?(in vendita|registrato|scaduto|parcheggiato)|sito non (disponibile|trovato|configurato)|"
+    r"domain nicht eingerichtet|server nicht konfiguriert|domain zu verkaufen|dieser domainname|domain name is for sale|"
+    r"ce nom de domaine|questo dominio|^\s*trimell space|this site can.t be reached|website not found|hosting (default|standard) page|plesk|cpanel)", re.I)
 SUSPENDED = re.compile(r"(suspension page|domain has been suspended|account (has been )?suspended)", re.I)
 BUILDING = re.compile(
     r"(hier entsteht (eine|die|unsere|demnächst|in kürze)|(website )?(is )?coming soon|under construction|im aufbau|"
     r"in bearbeitung|baustelle|^\s*maintenance\s*$|wartungsarbeiten|wartungsmodus|maintenance mode|under maintenance|"
-    r"site en construction|sito in costruzione|web(seite|site) (wird|ist) (gerade |aktuell |in )?(überarbeitet|erneuert|"
+    r"site (web |internet )?(est )?(actuellement |encore )?en (cours de )?(construction|maintenance|travaux|création|refonte|préparation)|"
+    r"(site|page) (bientôt|prochainement) (disponible|en ligne)|bientôt en ligne|nouveau site (web |internet )?(bientôt|arrive|en préparation|en cours)|"
+    r"sito (web |internet )?(è )?(attualmente |ancora )?in (fase di )?(costruzione|manutenzione|allestimento|aggiornamento|lavorazione)|"
+    r"(presto|prossimamente) (online|disponibile)|torneremo (presto|online)|web(seite|site) (wird|ist) (gerade |aktuell |in )?(überarbeitet|erneuert|"
     r"überarbeitung|bald online)|homepage (befindet sich|ist) (noch )?im (um|auf)bau|neue (website|webseite|homepage) (folgt|in kürze|demnächst|ist bald))", re.I)
 
 # the owner says goodbye on the homepage
 GOODBYE = re.compile(
-    r"(geschäftsaufgabe|betriebsaufgabe|geschäftsauflösung|(hat|haben) aufgehört|"
-    r"(definitiv|endgültig|dauerhaft|für immer|permanently) (geschlossen|closed)|türen [^.]{0,45}(zu schliessen|geschlossen)|"
+    r"(geschäftsaufgabe|betriebsaufgabe|geschäftsauflösung|(geschäft|laden|praxis|salon|betrieb|wir|restaurant)\b[^.]{0,60}(hat|haben) aufgehört|"
+    r"(definitiv|endgültig|dauerhaft|für immer|permanently) (geschlossen|closed)|unsere türen [^.]{0,45}(zu schliessen|geschlossen)|"
+    r"türen [^.]{0,30}(endgültig|für immer|definitiv)[^.]{0,20}(schliess|geschlossen)|(hat|haben) [^.]{0,30}(seine|ihre) türen geschlossen|"
     r"unser (shop|laden|geschäft|restaurant|lokal) ist geschlossen\s*[.!]|"
     r"praxis (bleibt|ist) (ab|seit)( dem)? \d+\. ?\w+( \d{4})? (definitiv )?geschlossen|"
     r"an (einen |eine |die |den )?neuen? (besitzer|inhaber|pächter|eigentümer)\w* übergeben|für sie da sein durften|"
+    r"cess(ation|é) (d.|de |son |notre |nos |toute )?(activité|exploitation)|définitivement fermé|fermée? définitivement|"
+    r"fermeture définitive|ferm(ons|erons|era|ent|eront|é) définitivement|"
+    r"n.est plus en activité|cessat[ao] (l.|la |ogni |propria )*attività|chius[oa] definitivamente|definitivamente chius[oa]|"
+    r"chiusura definitiva|(ha|hanno|abbiamo) chiuso (i battenti|definitivamente|l.attività)|cessazione (dell.)?attività|"
     r"verabschieden (wir )?uns von diesem standort|schliessen wir (nun )?unsere türen|danke für all die schönen jahre)", re.I)
+FINAL = re.compile(r"definiti|définiti|endgültig|dauerhaft|für immer|permanent|aufgabe|auflösung|cess|chiusura|übergeben", re.I)
+PAUSE = re.compile(r"\b(vom|du|dal) \d|ristruttur|rénovation|bis (und )?(mit|am|zum|\d)|ferien|feiertag|festtag|weihnacht|neujahr|pause|saison|vorübergehend|umbau|"
+                   r"renovation|vacances|fêtes|travaux|temporaire|vacanze|ferie|festiv|stagion|temporane", re.I)
 # expired domains are often bought by gambling sites that keep the good Google position of the old address
-HIJACKED = re.compile(r"(online[- ]?casino|casinos? en ligne|casin[oò] online|live[- ]casino|casino[- ](bonus|spiele|login|schweiz)|freispiele|free spins|"
-                      r"sportwetten|spielautomaten|slot gacor|situs (judi|slot)|togel|viagra|cialis|escort (girls|service)|"
-                      r"bahis|kasyno|1xbet|crypto casino)", re.I)
+HIJACKED = re.compile(r"\b(online[- ]?casinos?|casinos? en ligne|casin[oò] online|live[- ]casino|casino[- ](bonus|spiele|login|schweiz)|"
+                      r"freispiele|free spins|sportwetten|spielautomaten|slot gacor|situs (judi|slot)|togel|viagra|cialis|"
+                      r"escort (girls|service)|bahis|kasyno|1xbet|crypto casino|paris sportifs|machines? à sous|casino en ligne|"
+                      r"jeux de casino|siti? scommesse|casino non aams|scommesse online|giochi di slot|online slots?|betting sites?|"
+                      r"wettanbieter|poker online|judi online|replica (watches|uhren)|payday loan|sex ?cam|porn(o|hub)?)\b", re.I)
+# the server asks for a proof that a human is there: nothing can be said about the site behind it
+ROBOT_CHECK = re.compile(r"(security check required|just a moment|checking your browser|bot verification|browser ?check|"
+                         r"verifying (that )?you are|verify(ing)? you are (a )?human|we.re verifying your browser|sicherheitsprüfung|"
+                         r"access to this page has been denied|one moment,? please|please wait while (we verify|your request)|"
+                         r"security checkpoint|bitte aktiviere javascript und lade|v[ée]rification de s[ée]curit[ée]|bot protection)", re.I)
 
 FREE_HOST = re.compile(r"\.(wixsite\.com|jimdofree\.com|jimdo\.com|jimdosite\.com|weebly\.com|webnode\.[a-z.]+|"
                        r"wordpress\.com|blogspot\.[a-z.]+|business\.site|square\.site|webador\.[a-z]+|site123\.me|"
                        r"mystrikingly\.com|yolasite\.com|repage\.[a-z]+|page4\.com|beepworld\.de|npage\.[a-z]+|"
                        r"godaddysites\.com|canva\.site|my\.canva\.site|netlify\.app|vercel\.app|github\.io|web\.app|"
+                       r"e-monsite\.com|over-blog\.com|canalblog\.com|altervista\.org|free\.fr|wixstudio\.(io|com)|"
                        r"eatbu\.com|metro\.bar|metro\.biz|metro\.rest|bluewin\.ch|homepage\.t-online\.de)$|"
                        r"^sites\.google\.com$", re.I)
 
@@ -54,7 +78,23 @@ DIRECTORY = re.compile(r"(^|\.)(local\.ch|search\.ch|tripadvisor\.[a-z.]+|yelp\.
                        r"salonkee\.ch|lunchgate\.ch|gastrofuehrer\.ch|gaultmillau\.ch|falstaff\.com|myswitzerland\.com|"
                        r"zug-tourismus\.ch|zug4you\.ch|badi-info\.ch|doktor\.ch|onedoc\.ch|medicosearch\.ch|"
                        r"deindeal\.ch|h-rez\.com|hotelmix\.[a-z]+|moneyhouse\.ch|hotels\.com|expedia\.[a-z.]+|foursquare\.com|"
-                       r"gemeinde-[a-z-]+\.ch|vomhof\.ch|hofsuche\.ch|bauernhof\.ch|osm\.org|openstreetmap\.org)$", re.I)
+                       r"autoscout24\.ch|car4you\.ch|motoscout24\.ch|apotheke\.ch|popepoppa\.ch|booking\.localsearch\.ch|fresha\.com|"
+                       r"calendly\.com|sumupbookings\.com|order\.store|sanasearch\.ch|emindex\.ch|emr\.ch|restaurants-geneve\.ch|"
+                       r"thefork\.[a-z]+|camping\.info|belvilla\.[a-z]+|e-domizil\.ch|juragourmand\.ch|juratourisme\.ch|"
+                       r"neuchateltourisme\.ch|ticino\.ch|zuerich\.(ch|com)|luzern\.com|bern\.com|basel\.com|geneve\.com|davos\.ch|"
+                       r"gstaad\.ch|meiringen-hasliberg\.ch|lokalhelden\.ch|eventfrog\.ch|achatdor\.ch|ricardo\.ch|etsy\.com|"
+                       r"sportsnow\.ch|studiobookr\.com|connect\.shore\.com|mylightspeed\.app|abnb\.me|trea\.tw|"
+                       r"app\.matchspace-music\.ch|winmedio\.net|bibliotheken-zh\.ch|jimdo-ticket\.com|restaurantguru\.com|"
+                       r"swissrestaurants\.ch|gastrosuisse\.ch|bienmanger\.ch|gaultmillau\.[a-z]+|michelin\.com|hotellerie-gastronomie\.ch|"
+                       r"fribourgtourisme\.ch|fribourg\.ch|lausanne-tourisme\.ch|montreuxriviera\.com|valais\.ch|graubuenden\.ch|"
+                       r"engadin\.(ch|com)|arosalenzerheide\.swiss|laax\.com|flims\.com|zermatt\.(ch|swiss)|saas-fee\.ch|verbier\.ch|"
+                       r"grindelwald\.swiss|interlaken\.ch|jungfrauregion\.swiss|adelboden\.ch|lenk-simmental\.ch|engelberg\.ch|"
+                       r"appenzell\.ch|toggenburg\.(ch|swiss)|heidiland\.com|schaffhauserland\.ch|thurgau-bodensee\.ch|"
+                       r"mendrisiottoturismo\.ch|ascona-locarno\.com|luganoregion\.com|bellinzonaevalli\.ch|bellinzonese-altoticino\.ch|"
+                       r"yverdonlesbainsregion\.ch|la-gruyere\.ch|jura-tourism\.com|jurabernois\.ch|biel-seeland\.ch|emmental\.ch|"
+                       r"schwyz-tourismus\.ch|einsiedeln-tourismus\.ch|glarnerland\.ch|solothurn-city\.ch|baselland-tourismus\.ch|"
+                       r"aargautourismus\.ch|seetaltourismus\.ch|uri\.info|uri\.swiss|obwalden-tourismus\.ch|nidwalden\.com|"
+                       r"one\.localsearch\.ch|gemeinde-[a-z-]+\.ch|vomhof\.ch|hofsuche\.ch|bauernhof\.ch|osm\.org|openstreetmap\.org)$", re.I)
 
 BOOKING = {
     "salonkee": "salonkee", "treatwell": "treatwell", "calendly": "calendly", "fresha": "fresha.com",
@@ -166,13 +206,18 @@ def analyze(d):
     if d["outcome"] == "unreachable":
         return {**r, "status": "unreachable"}
     code = d["status"]
-    if code in (401, 403, 405, 406, 409, 429, 451):
-        return {**r, "status": "not_checkable", "why": f"Seite blockiert automatische Abrufe (HTTP {code})"}
     body, headers = d["html"], d.get("headers", {})
+    if code in (202, 401, 403, 405, 406, 409, 418, 429, 451) or "bitninja" in str(headers.get("server")).lower():
+        return {**r, "status": "not_checkable", "why": f"Seite blockiert automatische Abrufe (HTTP {code})"}
+    if code == 503 and body.startswith((b"upstream connect error", b"upstream request timeout")):
+        return {**r, "status": "unreachable"}  # the answer came from our own way out, not from the site
     text, charset = decode(body, headers.get("content-type"))
     doc = parse(text) if body.strip() else None
     if code >= 400:
-        return {**r, "status": "error_page"}
+        say = (doc.findtext(".//title") or "") + " " + visible(doc)[:900] if doc is not None else ""
+        if ROBOT_CHECK.search(say) or "verbindungsprüfung" in say.lower():
+            return {**r, "status": "not_checkable", "why": "Seite verlangt eine Roboter-Prüfung"}
+        return {**r, "status": "under_construction" if BUILDING.search(say) or "maintenance" in say.lower() else "error_page"}
     if doc is None:
         return {**r, "status": "empty"}
     low = body.lower()
@@ -201,15 +246,27 @@ def analyze(d):
     if (PARKED.search(txt[:1500]) or PARKED.search(r["title"] or "")) and words < 150 or \
             re.search(rb"location\.href\s*=\s*[\"']/lander", low):
         return {**r, "status": "parked"}
+    if words < 130 and ROBOT_CHECK.search((r["title"] or "") + " " + txt[:600]):
+        return {**r, "status": "not_checkable", "why": "Seite verlangt eine Roboter-Prüfung"}
+    if words < 25 and re.search(r"\b(404 not found|403 forbidden|page not found|seite nicht gefunden|page (introuvable|non trouvée)|"
+                                r"pagina non trovata|internal server error)\b|^\s*not found\.?\s*$", txt, re.I):
+        return {**r, "status": "error_page"}
     if SUSPENDED.search(r["title"] or "") or SUSPENDED.search(txt[:400]):
         return {**r, "status": "suspended"}
     if BUILDING.search(txt[:1500]) and words < 150 or BUILDING.search(r["title"] or ""):
         return {**r, "status": "under_construction"}
-    if len(HIJACKED.findall((r["title"] or "") + " " + txt[:3000])) >= 2:
+    if len(HIJACKED.findall((r["title"] or "") + " " + txt[:3000])) >= 2 and not any(p.startswith("+41") for p in r["phones"]):
         return {**r, "status": "hijacked", "emails": [], "phones": []}
-    m = GOODBYE.search(txt[:6000])
-    if m:
-        r["goodbye"] = txt[max(0, m.start() - 80):m.end() + 60].strip()
+    letters = [c for c in txt[:4000] if c.isalpha()]
+    foreign = sum(1 for c in letters if "\u0400" <= c <= "\u052f" or "\u0600" <= c <= "\u06ff" or "\u0e00" <= c <= "\u0e7f" or
+                  "\u3040" <= c <= "\u9fff" or "\uac00" <= c <= "\ud7af")
+    r["foreign_script"] = len(letters) > 80 and foreign / len(letters) > 0.4
+    for m in GOODBYE.finditer(txt[:6000]):
+        if re.search(r"\b(dr|dre|docteure?|doctoresse|dott\w*)\b[^.]{0,40}$", txt[max(0, m.start() - 50):m.start()], re.I):
+            continue  # one doctor of a group practice
+        if FINAL.search(m.group(0)) or not PAUSE.search(txt[max(0, m.start() - 90):m.end() + 90]):
+            r["goodbye"] = txt[max(0, m.start() - 80):m.end() + 60].strip()
+            break
     if d["html"][:5] == b"%PDF-":
         return {**r, "status": "not_checkable", "why": "Der gelistete Link führt nur auf ein PDF"}
     app = scripts >= 1 and bool(r["title"])  # content is built by JavaScript, nothing to judge in the source
@@ -223,7 +280,8 @@ def analyze(d):
     r["features"] = {
         "online_booking": next((n for n, p in BOOKING.items() if p in s), None)
                           or (True if re.search(r"(online[- ]?(termin|reserv|buch)|termin (online )?buchen|jetzt buchen|"
-                                                r"tisch reservieren|book (now|online|a table)|réserver|prenota)", txt, re.I)
+                                                r"tisch reservieren|book (now|online|a table)|réserver|réservation en ligne|rendez-vous en ligne|"
+                                                r"prendre rendez-vous|prenota)", txt, re.I)
                               else False),
         "online_shop": next((n for n, p in SHOP.items() if p in s), None)
                        or bool(re.search(r"(warenkorb|add to cart|panier|carrello)", txt, re.I)),
@@ -309,7 +367,8 @@ def analyze(d):
     if not spa:
         if not doc.xpath("//meta[translate(@name,'DESCRIPTION','description')='description']/@content"):
             hit(4, "no_description", "Keine Beschreibung für Google hinterlegt")
-        if not r["title"] or r["title"].lower() in ("home", "startseite", "index", "welcome", "willkommen", "untitled"):
+        if not r["title"] or r["title"].lower() in ("home", "startseite", "index", "welcome", "willkommen", "untitled", "accueil",
+                                                       "bienvenue", "benvenuti", "homepage", "home page", "site", "website"):
             hit(6, "no_title", "Kein aussagekräftiger Seitentitel")
         if words < 60 and not frames:
             hit(8, "thin", "Kaum Inhalt auf der Startseite")
