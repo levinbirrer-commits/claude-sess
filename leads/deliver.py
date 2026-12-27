@@ -13,7 +13,7 @@ import sys
 import zipfile
 
 from analyze import DIRECTORY
-from export import CANTON, DATA, TODAY, document
+from export import ABROAD, CANTON, DATA, TODAY, document
 from find_site import digits
 from hosts import PORTAL
 from normalize import SOCIAL, host_of
@@ -38,9 +38,13 @@ def tidy(x, key=None):
 
 
 def load(f):
-    """The graded businesses of a canton, without overseas phone numbers that a source has mixed up."""
+    """The graded businesses of a canton, without shops and phone numbers from overseas that a source has mixed up."""
     leads = [tidy(x) for x in json.loads(f.read_text())["businesses"]]
+    leads = [x for x in leads if x["source_ids"]["osm"] or not ABROAD.search(x["address"]["street"] or "")]
+    ashore = {x["address"]["city"]: (x["address"]["municipality"], x["city_population"]) for x in leads if x["city_population"]}
     for x in leads:
+        if not x["city_population"] and x["address"]["city"] in ashore:  # ships and bathing places, mapped in the lake
+            x["address"]["municipality"], x["city_population"] = ashore[x["address"]["city"]]
         if x["contact"]["phone"] and not re.match(r"\+[34]", x["contact"]["phone"]):
             x["contact"].update(has_phone=False, phone=None, phone_source=None)
     return leads

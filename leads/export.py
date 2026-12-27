@@ -139,7 +139,17 @@ NOT_A_CUSTOMER = re.compile(r"wasserversorgung|elektrizitätswerk|wasserwerk|wer
                             r"^mensa\b|\bmensa$|personal(restaurant|kantine|cafeteria)|\buape\b|\btagesschule\b|^hort (?!.*(gmbh|ag)$)|^hort$", re.I)
 
 
-ABROAD = re.compile(r"\b(Rd|Hwy|Highway|NSW|QLD|Australia|New Zealand)\b|(?<!Unnamed )\bRoad\b|\w Street\b|[a-z] Ave\b|, France\b")
+# Australian postcodes have four digits, too, so its shops turn up in Swiss towns
+ABROAD = re.compile(r"\b(Rd|Hwy|Highway|NSW|QLD|Australia|New Zealand)\b|(?<!Unnamed )\bRoad\b|\w Street\b|[a-z] Ave\b|, France\b|"
+                    r"[a-z] (St|Dr|Pl|Ct|Tce|Cres|Pde|Way|Court|Lane|Approach) \d+[A-Z]?$|[a-z] (Grove|Parade|Crescent|Terrace|Drive|Espl)\b|"
+                    r"\b(Ethiopia|Cyprus|skopje|palistain)\b|^(Rruga|Lugar|Paraje) |\bSão\b")
+
+
+# front pages of site builders: the customer's page behind the link is gone
+BUILDER = {"shopify.com": "Shopify", "accounts.shopify.com": "Shopify", "wordpress.com": "WordPress.com"}
+# marketplaces, forms and encyclopedias that a source calls the website of a business
+NOT_A_SITE = re.compile(r"(^|\.)wikipedia\.org$|^(booksy|canva|issuu|messenger|threads)\.com$|^(tutti|anibis)\.ch$|^amazon\.\w+$|\.forms\.app$|"
+                        r"^(forms\.(office\.com|zohopublic\.eu)|guest\.foratable\.com|app\.resmio\.com|booking\.myrezapp\.com)$")
 
 
 def misplaced(r):
@@ -216,6 +226,7 @@ def lead(r, v, rev, design_by_host, region, dead_mail, estimates, mails):
     u = choose(r, v)
     a = v.get(u) or {} if u else {}
     status, kin = a.get("status", "none"), r.get("namesake") or {}
+    fits = lambda k: r.get(k) and namesakes.unproven(r, k) not in rev["ambiguous"]
     if u and fetch_sites.key(u) in rev["closed"]:
         return None, rev["closed"][fetch_sites.key(u)]
     if u and fetch_sites.key(u) in rev["hijacked"]:
@@ -224,10 +235,12 @@ def lead(r, v, rev, design_by_host, region, dead_mail, estimates, mails):
         status = "hijacked"
     host = host_of(a.get("final_url") or u) if u else ""
     # pages that Google or a directory once made for everybody and has switched off: says nothing about the business
-    switched_off = "Google (business.site)" if host.endswith("business.site") else \
+    switched_off = BUILDER.get(host) or "Google (business.site)" if host in BUILDER or host.endswith("business.site") else \
         "localsearch (digitalone.site)" if host.endswith("digitalone.site") and status == "error_page" else None
     if switched_off:
         status, u, a = "none", None, {}
+    if NOT_A_SITE.search(host):
+        status, a = "directory_only", {}
     if status == "empty" and browser_check(fetch_sites.key(u)).get("words", 0) >= 12:
         status, a = "not_checkable", {**a, "why": "Inhalt erscheint erst im Browser, Zustand nicht automatisch beurteilt"}
     at = r["email"].split("@")[1] if r["email"] else None
@@ -237,9 +250,9 @@ def lead(r, v, rev, design_by_host, region, dead_mail, estimates, mails):
             status, u, a = "unconfirmed", f"https://{at}/", {}
         elif mail == "under_construction":
             status, u, a = mail, f"https://{at}/", mails[at]
-        elif r.get("possible"):
+        elif fits("possible"):
             status, u, a = "unconfirmed", r["possible"], {}
-        elif r.get("exact"):
+        elif fits("exact"):
             (u, exact), status, a = r["exact"], "unconfirmed", {}
         elif r.get("operator_site") and status == "none" and host_of(r["operator_site"]) not in FREEMAIL:
             status, u, a = "operator_site", r["operator_site"], {}
@@ -289,7 +302,7 @@ def lead(r, v, rev, design_by_host, region, dead_mail, estimates, mails):
         elif status == "operator_site" and u == kin.get("url"):
             reasons = [f"Keine eigene Website gefunden: vermutlich Filiale von «{kin['name']}», {kin['city']} ({host_of(u)})" if kin["city"]
                        else f"Vermutlich Filiale einer Firma mit mehreren Standorten ({host_of(u)})"]
-        elif r.get("broken") and status == "none":
+        elif fits("broken") and status == "none":
             verify.append(f"Die Domain {host_of(r['broken'][0])} passt zum Namen, zeigt aber nur " +
                           {"error_page": "eine Fehlermeldung: gehört sie diesem Betrieb?",
                            "suspended": "einen Sperrhinweis: gehört sie diesem Betrieb?",
@@ -495,7 +508,7 @@ def number(leads, canton):
 
 
 def export(canton, limit=None):
-    rows, rev = json.loads(stage(canton).read_text()), review(canton)
+    rows, rev = json.loads(stage(canton).read_text()), {**review(canton), "ambiguous": namesakes.ambiguous()}
     v = verdicts(sorted({u for r in rows for u in listed(r)}), canton)
     by_host = {}
     for f in (DATA / "render").glob("*.json"):  # the same site under another address (http, www, subpage)

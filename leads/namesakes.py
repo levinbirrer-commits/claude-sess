@@ -70,6 +70,30 @@ def common():
     return set(out)
 
 
+BRANCHES = set("baeckerei-kuebler.ch baeckerei-steiner.ch boulangerie-michellod.ch cafe-milo.ch mueller-schuh.ch my-sun.ch "
+               "clarofairtrade.ch kita-chinderwelt.ch newpoint.ch".split())  # one firm or group, several towns
+
+
+def unproven(r, k):
+    """The domain noted under k (possible, exact or broken), if any."""
+    return host_of(r[k] if isinstance(r[k], str) else r[k][0]) if r.get(k) else None
+
+
+def ambiguous():
+    """Domains without proof that fit businesses in three towns or more: "restaurant-hirschen.ch" is right for one inn at most."""
+    f, towns = DATA / "ambiguous_domains.json", collections.defaultdict(set)
+    if fresh(f):
+        return set(json.loads(f.read_text()))
+    for s in sorted(DATA.glob("stage_*.json")):
+        for r in json.loads(s.read_text()):
+            for k in ("possible", "exact", "broken"):
+                if unproven(r, k) and not r.get("guessed"):
+                    towns[unproven(r, k)].add(r["bfs"])
+    out = sorted(h for h, t in towns.items() if len(t) > 2 and h not in BRANCHES)
+    f.write_text(json.dumps(out))
+    return set(out)
+
+
 def fresh(f):
     return f.exists() and f.stat().st_mtime > max(s.stat().st_mtime for s in DATA.glob("stage_*.json"))
 
